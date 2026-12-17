@@ -1,0 +1,632 @@
+"""XM Pro-aansturing voor de Spooky2-interface (:5013).
+
+Protocol (bewezen op de kast, zie references/xm-hardware-protocol.md):
+kleine letters, CRLF, GEEN '='.  Eerst unlocken met :r98<nonce>, en :w99<antwort>,
+daarna  :w23<centiHz>,000,  (frequentie),  :w25<millivolt>  (amplitude).
+Een 'ok' alleen is geen bewijs; het display van de kast moet meeveranderen.
+
+Registers: 20 output (beide kanalen), 21/22 golfvorm, 23/24 frequentie (centiHz),
+25/26 amplitude (millivolt, p-p), 27/28 offset, 29/30 duty, 31 fase.
+"""
+import os
+import re
+import sys
+import time
+import threading
+from pathlib import Path
+
+from flask import Blueprint, request, jsonify
+
+sys.path.insert(0, '/home/pi/.python/spooky2')
+from xmpro2 import GenXPro
+
+xm_bp = Blueprint('xm', __name__)
+
+PRESETS_DIR = Path('/home/pi/.python/spooky2/presets')
+CANDIDATES = ['/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0',
+              '/dev/ttyUSB2', '/dev/ttyUSB1', '/dev/ttyUSB0', '/dev/ttyACM0', '/dev/ttyACM1']
+WAVES = {'sine': 100, 'square': 101, 'sawtooth': 102, 'triangle': 103}
+
+_dev = None
+_dev_port = None
+_dev_lock = threading.Lock()
+_run_lock = threading.Lock()
+_run = {'active': False, 'name': None, 'steps': [], 'idx': -1, 'started': None,
+        'finished': None, 'stop': False, 'freq': None, 'amp': None, 'error': None}
+
+# actuele toestand van de kast (laatste geslaagde writes) — altijd zichtbaar in de UI
+_state = {'program': None, 'freq': None, 'amp': None, 'wave': None, 'out': False,
+          'updated': None}
+
+
+# ---------- apparaat ----------
+
+def open_device(force=False):
+    """Open de XM Pro (CH340). Probet elk kandidaat-pad met ':v' -> 'ok'."""
+    global _dev, _dev_port
+    with _dev_lock:
+        if _dev is not None and not force:
+            return _dev
+        if _dev is not None:
+            try:
+                _dev.close()
+            except Exception:
+                pass
+            _dev = None
+        for p in CANDIDATES:
+            try:
+                d = GenXPro(port=p)
+            except Exception:
+                continue
+            try:
+                if 'ok' in d.send(':v', 0.8).lower():
+                    # unlock is verplicht: zonder :r98/:w99 blijven
+                    # freq/amp/golfvorm op 'err' staan
+                    ok, info = d.authenticate()
+                    if not ok:
+                        try: d.close()
+                        except Exception: pass
+                        continue
+                    _dev = d
+                    _dev_port = p
+                    return d
+            except Exception:
+                pass
+            try:
+                d.close()
+            except Exception:
+                pass
+        return None
+
+
+def close_device():
+    global _dev, _dev_port
+    with _dev_lock:
+        if _dev is not None:
+            try:
+                _dev.close()
+            except Exception:
+                pass
+            _dev = None
+            _dev_port = None
+
+
+def _safe_output_off():
+    d = _dev
+    if d is None:
+        return
+    try:
+        d.output(False, 0)
+        d.output(False, 1)
+        d.set_amp(0, 0)
+        d.set_amp(1, 0)
+    except Exception:
+        pass
+
+
+# ---------- presets ----------
+
+def parse_steps(path, met_naam=False):
+    """Lees een preset en geef [(f1, f2|None, dwell_sec), ...] terug.
+
+    Twee formaten:
+      - s2-formaat:  :List4 = "f=dwell ..."  (komma = stap-einde)
+      - Spooky2:     "Loaded_Frequencies=f=dwell,f=dwell"  (per programma één regel)
+    """
+    p = Path(path)
+    if not p.is_absolute():
+        p = PRESETS_DIR / path
+    txt = p.read_text(errors='replace')
+    steps = []
+
+    def _dwell(s):
+        try:
+            return float(s)
+        except ValueError:
+            return None
+
+    def _freq(part):
+        """'528' -> (528,None); '1.5f0c0.5' -> (1.5,0.5); '7-12' -> (7,12)
+
+        Prefixen: 'M232.12' (molecuul/mineraal) en '~8597M204.3' (octaaf) —
+        die worden gestript; het getal is de frequentie.
+        """
+        part = part.strip().lstrip('~')
+        if part[:1] == 'M' and len(part) > 1 and (part[1].isdigit() or part[1] in '.f'):
+            part = part[1:]
+        if 'f0c' in part:
+            a, b = part.split('f0c', 1)
+            try:
+                return float(a), float(b)
+            except ValueError:
+                return None
+        if '-' in part[1:]:
+            a, b = part.split('-', 1)
+            try:
+                return float(a), float(b)
+            except ValueError:
+                return None
+        try:
+            return float(part), None
+        except ValueError:
+            return None
+
+    # --- s2-formaat ---
+    m = re.search(r':List4\s*=\s*"([^"]*)"', txt)
+    if m:
+        for chunk in m.group(1).split(','):
+            for part in chunk.split():
+                if '=' not in part:
+                    continue
+                freq, dwell = part.rsplit('=', 1)
+                dw = _dwell(dwell)
+                fr = _freq(freq)
+                if dw is None or fr is None:
+                    continue
+                steps.append((fr[0], fr[1], dw))
+        return steps
+
+    # --- Spooky2-formaat: per programma een eigen regel ---
+    #   "Loaded_Programs=<naam> "                 naam van het sub-programma
+    #   "Loaded_Frequencies=364.56=332,393=332"  freq=dwell
+    #   "Loaded_Frequencies=`1413BL 6674,..."    <programmacode> <centiHz>
+    # De regels staan per programma in blokken: eerst alle Loaded_Frequencies,
+    # daarna alle Loaded_Programs in dezelfde volgorde. Dus per groep paren.
+    regels = [r.strip() for r in txt.splitlines()]
+    i = 0
+    while i < len(regels):
+        if not regels[i].startswith('"Loaded_Frequencies='):
+            i += 1
+            continue
+        freq_regels = []
+        while i < len(regels) and regels[i].startswith('"Loaded_Frequencies='):
+            freq_regels.append(regels[i])
+            i += 1
+        namen = []
+        while i < len(regels) and regels[i].startswith('"Loaded_Programs='):
+            namen.append(regels[i].split('=', 1)[1].strip().strip('"').strip() or None)
+            i += 1
+        for k, rl in enumerate(freq_regels):
+            naam = namen[k] if k < len(namen) else None
+            m2 = re.match(r'"Loaded_Frequencies=([^"]*)"?', rl)
+            blok = m2.group(1) if m2 else ''
+            for item in blok.split(','):
+                item = item.strip()
+                if not item:
+                    continue
+                if item.startswith('`'):
+                    delen = item.split()
+                    if len(delen) < 2:
+                        continue
+                    try:
+                        # waarde is centiHz (max 9.999.373 -> 99.993,73 Hz)
+                        stap = (float(delen[-1]) / 100.0, None, 0.0)
+                    except ValueError:
+                        continue
+                    steps.append(stap + (naam,) if met_naam else stap)
+                    continue
+                if '=' not in item:
+                    continue
+                freq, dwell = item.rsplit('=', 1)
+                dw = _dwell(dwell)
+                fr = _freq(freq)
+                if dw is None or fr is None:
+                    continue
+                stap = (fr[0], fr[1], dw)
+                steps.append(stap + (naam,) if met_naam else stap)
+    return steps
+
+
+# ---------- keten-worker ----------
+
+def _ensure_unlock(d):
+    """Controleer of de kast schrijfacties accepteert; unlock opnieuw als het moet.
+
+    ':w230,000,' zet CH1 op 0 Hz (onschadelijk) en antwoordt 'ok' als de unlock
+    geldig is. Zo niet -> opnieuw :r98/:w99 en nog eens proberen.
+    """
+    try:
+        r = d.send(':w230,000,', 1.0)
+    except Exception:
+        return False
+    if 'ok' in str(r).lower():
+        return True
+    try:
+        ok, _info = d.authenticate()
+    except Exception:
+        return False
+    if not ok:
+        return False
+    try:
+        r = d.send(':w230,000,', 1.0)
+    except Exception:
+        return False
+    return 'ok' in str(r).lower()
+
+
+def _set_freq_safe(f, d):
+    """Frequentie zetten; bij 'err' opnieuw unlocken en één keer herhalen.
+
+    Nodig omdat een power-cycle van de kast de unlock wist terwijl de
+    seriele verbinding blijft bestaan.
+    """
+    try:
+        r = d.set_freq(0, f)
+    except Exception:
+        return False
+    if 'ok' in str(r).lower():
+        return True
+    if _ensure_unlock(d):
+        try:
+            r = d.set_freq(0, f)
+        except Exception:
+            return False
+    return 'ok' in str(r).lower()
+
+
+def _set_freq(f, d):
+    d.set_freq(0, f)
+
+
+def _worker(steps, name, amp, wave, showname=False):
+    d = open_device()
+    if d is None:
+        with _run_lock:
+            _run.update(active=False, error='XM Pro niet gevonden')
+        return
+    try:
+        # Naam WEL laden (verschijnt op het scherm), maar NOOIT :w681:
+        # die vlag zet de kast in programma-stand en dan blijven OUT 1/2 op nul.
+        try:
+            d.program_name(str(name)[:60])
+            _state['program'] = str(name)[:60]
+        except Exception:
+            pass
+        if not _ensure_unlock(d):
+            with _run_lock:
+                _run['error'] = 'unlock mislukt - de kast weigert frequenties (zet hem even uit en aan)'
+            return
+        # opstartreeks zoals de Windows-software die stuurt: zet de uitgangstrap
+        # en de kanalen klaar. Zonder deze reeks blijft OUT 1/OUT 2 op nul staan.
+        try:
+            d.setup_like_vendor()
+        except Exception:
+            pass
+        d.set_waveform(0, wave)
+        d.set_amp(0, 0)
+        _huidig = None
+        _set_freq_safe(steps[0][0], d)
+        time.sleep(0.25)
+        d.set_amp(0, amp)
+        d.output(True, 0)
+        _state['amp'] = float(amp)
+        _state['wave'] = {v: k for k, v in WAVES.items()}.get(wave, 'square')
+        for i, stap in enumerate(steps):
+            f1, f2, dw = stap[0], stap[1], stap[2]
+            label = stap[3] if len(stap) > 3 else None
+            if label and label != _huidig:
+                _huidig = label
+                # naam bijwerken mag (:n00), maar nooit :w681 -> programma-stand
+                # zet OUT 1/OUT 2 op nul.
+                try:
+                    d.program_name(str(label)[:60])
+                    _state['program'] = str(label)[:60]
+                except Exception:
+                    pass
+                _state['label'] = str(label)[:60]
+            with _run_lock:
+                if _run['stop']:
+                    break
+                _run['idx'] = i
+                _run['freq'] = f1
+                _run['step_started'] = time.time()
+            _state['freq'] = f1
+            _state['out'] = True
+            if f2 is None:
+                _set_freq_safe(f1, d)
+                t0 = time.time()
+                while time.time() - t0 < dw:
+                    with _run_lock:
+                        if _run['stop']:
+                            break
+                    time.sleep(0.2)
+            else:
+                n = max(2, min(60, int(dw)))
+                for k in range(n):
+                    with _run_lock:
+                        if _run['stop']:
+                            break
+                    f = f1 + (f2 - f1) * k / (n - 1)
+                    _set_freq_safe(f, d)
+                    with _run_lock:
+                        _run['freq'] = f
+                    time.sleep(dw / n)
+    except Exception as e:
+        with _run_lock:
+            _run['error'] = str(e)
+    finally:
+        _safe_output_off()
+        with _run_lock:
+            _run.update(active=False, finished=time.time(), idx=-1, freq=None, step_started=None)
+
+
+# ---------- routes ----------
+
+@xm_bp.route('/api/xm/status')
+def xm_status():
+    d = open_device()
+    out = {'connected': d is not None, 'port': _dev_port}
+    with _run_lock:
+        out.update(active=_run['active'], name=_run['name'], idx=_run['idx'],
+                   steps=len(_run['steps']), started=_run['started'],
+                   error=_run['error'], freq=_run['freq'])
+        out['now'] = dict(_state)
+    # GEEN :v meer sturen tijdens het pollen: dat las de antwoorden van de
+    # worker weg (challenge/ack raakten door elkaar -> alles 'err').
+    return jsonify(out)
+
+
+@xm_bp.route('/api/xm/set', methods=['POST'])
+def xm_set():
+    d = open_device()
+    if d is None:
+        return jsonify({'error': 'XM Pro niet gevonden (CH340 op ttyUSB2?)'}), 503
+    b = request.get_json(silent=True) or {}
+    res = {}
+    try:
+        if b.get('program') is not None:
+            naam = str(b['program'])[:60]
+            res['program'] = d.program_name(naam)
+            _state['program'] = naam
+        if b.get('waveform') is not None:
+            wname = str(b['waveform']).lower()
+            wid = WAVES.get(wname, 100)
+            res['waveform'] = d.set_waveform(0, wid)
+            if 'ok' in str(res['waveform']).lower():
+                _state['wave'] = wname
+        if b.get('freq') is not None:
+            res['freq'] = d.set_freq(0, float(b['freq']))
+            if 'ok' not in str(res['freq']).lower() and _ensure_unlock(d):
+                res['freq'] = d.set_freq(0, float(b['freq']))
+            if 'ok' in str(res['freq']).lower():
+                _state['freq'] = float(b['freq'])
+        if b.get('amp') is not None:
+            res['amp'] = d.set_amp(0, float(b['amp']))
+            if 'ok' not in str(res['amp']).lower() and _ensure_unlock(d):
+                res['amp'] = d.set_amp(0, float(b['amp']))
+            if 'ok' in str(res['amp']).lower():
+                _state['amp'] = float(b['amp'])
+        if b.get('output') is not None:
+            on = bool(b['output'])
+            if on and not (float(b.get('amp') or _state.get('amp') or 0) > 0):
+                res['warn'] = 'output aan met amplitude 0'
+            res['output'] = d.output(on, 0)
+            if 'ok' in str(res['output']).lower():
+                _state['out'] = on
+        _state['updated'] = time.time()
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+    return jsonify({'ok': True, 'acks': res, 'now': dict(_state)})
+
+
+@xm_bp.route('/api/xm/run', methods=['POST'])
+def xm_run():
+    b = request.get_json(silent=True) or {}
+    preset = b.get('preset')
+    chain = b.get('chain')
+    amp = float(b.get('amp') or 0.5)
+    wave = WAVES.get(str(b.get('waveform') or 'square').lower(), 101)
+    paths = []
+    if chain:
+        # natuurlijke volgorde: 'Deep Detox v4.0' eerst, dan 2, 3, ... 11
+        # (gewone sortering zet '10.' en '11.' vooraan -> die beginnen op 63 Hz)
+        def _volgorde(pp):
+            m = re.search(r'\b(\d+)\.', pp.stem)
+            return (int(m.group(1)) if m else 1, pp.stem)
+        paths = sorted(PRESETS_DIR.glob('PROGRAMS/%s *.txt' % chain), key=_volgorde)
+    elif preset:
+        # preset mag een pad zijn of alleen een naam (zoals de browser hem toont)
+        p = Path(str(preset))
+        if not p.is_absolute() and not (PRESETS_DIR / p).exists():
+            x = _index_naam().get(str(preset).lower())
+            if x:
+                p = PRESETS_DIR / x['pad']
+        paths = [p]
+    steps, names = [], []
+    for pth in paths:
+        st = parse_steps(pth, met_naam=True)
+        if st:
+            bestand = Path(str(pth)).stem
+            for (f1_, f2_, sec_, lbl_) in st:
+                steps.append((f1_, f2_, sec_, lbl_ or bestand))
+            names.append(bestand)
+    if not steps:
+        return jsonify({'error': 'geen stappen gevonden in %s' % (preset or chain)}), 400
+    with _run_lock:
+        if _run['active']:
+            return jsonify({'error': 'er loopt al een keten'}), 409
+        _run.update(active=True, name=(chain or Path(str(preset)).stem) + ' (%d prog, %d stappen)' % (len(names), len(steps)),
+                    steps=steps, idx=-1, started=time.time(), finished=None, stop=False,
+                    error=None, freq=None, amp=amp)
+    showname = bool(b.get('showname'))
+    threading.Thread(target=_worker, args=(steps, chain or preset, amp, wave, showname), daemon=True).start()
+    total = sum(s[2] for s in steps)
+    return jsonify({'ok': True, 'stappen': len(steps), 'programmas': len(names),
+                    'totaal_min': round(total / 60, 1)})
+
+
+@xm_bp.route('/api/xm/stop', methods=['POST'])
+def xm_stop():
+    with _run_lock:
+        _run['stop'] = True
+    _safe_output_off()
+    return jsonify({'ok': True})
+
+
+@xm_bp.route('/api/xm/live')
+def xm_live():
+    with _run_lock:
+        st = dict(_run)
+    nu = time.time()
+    total = sum(s[2] for s in st['steps']) if st['steps'] else 0
+    idx = st['idx']
+    klaar = sum(s[2] for s in st['steps'][:max(0, idx)]) if st['steps'] else 0
+
+    # tijd binnen de huidige stap meetellen, anders loopt de klok alleen per stap
+    in_stap = 0.0
+    if st.get('active') and st.get('step_started') and 0 <= idx < len(st['steps']):
+        in_stap = max(0.0, nu - st['step_started'])
+        in_stap = min(in_stap, st['steps'][idx][2])
+    st['total_s'] = total
+    st['done_s'] = klaar + in_stap
+    st['left_s'] = max(0.0, total - st['done_s'])
+    st['eta'] = (nu + st['left_s']) if st.get('active') else None
+
+    stap = None
+    if st['steps'] and 0 <= idx < len(st['steps']):
+        z = st['steps'][idx]
+        label = z[3] if len(z) > 3 else None
+        sub_left = 0.0
+        sub_steps = 0
+        j = idx
+        while j < len(st['steps']):
+            zz = st['steps'][j]
+            if (zz[3] if len(zz) > 3 else None) != label:
+                break
+            sub_left += zz[2]
+            sub_steps += 1
+            j += 1
+        stap = {'nr': idx + 1, 'van': len(st['steps']),
+                'f': z[0], 'f2': z[1], 'sec': z[2], 'label': label,
+                'verstreken_s': in_stap,
+                'step_left_s': max(0.0, z[2] - in_stap),
+                'sub_left_s': max(0.0, sub_left - in_stap),
+                'sub_steps': sub_steps}
+    st['stap'] = stap
+    st.pop('steps', None)
+    return jsonify(st)
+
+# ---------- preset-browser ----------
+
+@xm_bp.route('/api/presets/tree')
+def presets_tree():
+    """De echte Spooky2-boom: categorie -> submappen -> presets."""
+    import json as _json
+    tp = PRESETS_DIR / 'tree.json'
+    if not tp.exists():
+        return jsonify([])
+    try:
+        boom = _json.loads(tp.read_text())['tree']
+    except Exception:
+        return jsonify([])
+    out = []
+    for cat, subs in boom.items():
+        subs_out = [{'naam': sub, 'n': len(namen)} for sub, namen in
+                    sorted(subs.items(), key=lambda kv: -len(kv[1]))]
+        out.append({'naam': cat,
+                    'n': sum(len(v) for v in subs.values()),
+                    'subs': subs_out})
+    out.sort(key=lambda x: -x['n'])
+    return jsonify(out)
+
+
+def _index_naam():
+    """naam(lower) -> {aantal, min, pad} uit de voorgebouwde index."""
+    global _IDX_NAAM
+    try:
+        return _IDX_NAAM
+    except NameError:
+        pass
+    import json as _json
+    _IDX_NAAM = {}
+    ip = PRESETS_DIR / 'index2.json'
+    if ip.exists():
+        try:
+            for x in _json.loads(ip.read_text()):
+                _IDX_NAAM.setdefault(str(x.get('naam', '')).lower(), x)
+                # bestandsnaam is leidend: PresetName binnenin wijkt soms af
+                _IDX_NAAM[os.path.splitext(os.path.basename(x.get('pad', '')))[0].lower()] = x
+        except Exception:
+            pass
+    return _IDX_NAAM
+
+
+@xm_bp.route('/api/presets/items')
+def presets_items():
+    """Presets in categorie/submap, met frequentie-aantal en duur."""
+    import json as _json
+    tp = PRESETS_DIR / 'tree.json'
+    if not tp.exists():
+        return jsonify([])
+    try:
+        boom = _json.loads(tp.read_text())['tree']
+    except Exception:
+        return jsonify([])
+    cat = request.args.get('cat', '')
+    sub = request.args.get('sub', '')
+    q = (request.args.get('q') or '').strip().lower()
+    namen = []
+    if cat in boom and sub:
+        namen = boom[cat].get(sub, [])
+    elif cat in boom:
+        for v in boom[cat].values():
+            namen += v
+    if q:
+        namen = [n for n in namen if q in n.lower()]
+    idx = _index_naam()
+    out = []
+    for n in sorted(namen, key=str.lower)[:400]:
+        x = idx.get(n.lower())
+        out.append({'naam': n,
+                    'aantal': x['aantal'] if x else 0,
+                    'min': x['min'] if x else 0,
+                    'lokaal': bool(x)})
+    return jsonify(out)
+
+
+@xm_bp.route('/api/presets/detail')
+def presets_detail():
+    """Frequentielijst van één preset (op naam, uit de lokale map)."""
+    naam = request.args.get('naam', '')
+    idx = _index_naam()
+    x = idx.get(naam.lower())
+    if not x:
+        return jsonify({'error': 'preset niet lokaal aanwezig'}), 404
+    try:
+        p = (PRESETS_DIR / x['pad']).resolve()
+        p.relative_to(PRESETS_DIR.resolve())
+    except Exception:
+        return jsonify({'error': 'ongeldig pad'}), 400
+    st = parse_steps(p)
+    txt = p.read_text(errors='replace') if p.exists() else ''
+    note = ''
+    m = re.search(r'"Preset_Notes=(.*?)"\s*$', txt, re.M | re.S)
+    if m:
+        note = m.group(1).replace('||', '\n').strip()[:3000]
+    progs = re.findall(r'"Loaded_Programs=([^"]*)"', txt)
+    return jsonify({'naam': naam,
+                    'min': round(sum(y[2] for y in st) / 60.0, 1),
+                    'note': note,
+                    'programmas': [x.strip() for x in progs][:60],
+                    'stappen': [{'f': y[0], 'f2': y[1], 'sec': y[2]} for y in st]})
+
+
+@xm_bp.route('/api/presets/search')
+def presets_search():
+    """Vrije zoekactie over alle 40k presets (naam)."""
+    q = (request.args.get('q') or '').strip().lower()
+    if len(q) < 2:
+        return jsonify([])
+    idx = _index_naam()
+    gezien, out = set(), []
+    for naam_l, x in idx.items():
+        if q not in naam_l or naam_l in gezien:
+            continue
+        gezien.add(naam_l)
+        out.append({'naam': x.get('naam') or naam_l,
+                    'pad': x.get('pad'),
+                    'aantal': x.get('aantal', 0),
+                    'min': x.get('min', 0),
+                    'lokaal': True})
+    out.sort(key=lambda y: y['naam'].lower())
+    return jsonify(out[:150])

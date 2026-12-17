@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spooky2 Control</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --edge:#30363d; --txt:#c9d1d9; --dim:#8b949e;
+          --acc:#58a6ff; --ok:#3fb950; --warn:#d29922; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:var(--txt); font:14px/1.45 -apple-system,'Segoe UI',Roboto,sans-serif; margin:0; padding:18px; max-width:1100px; margin-inline:auto; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  h3 { font-size:15px; }
+  .sub { color:var(--dim); font-size:12px; margin-bottom:14px; }
+  .row { display:flex; gap:14px; flex-wrap:wrap; align-items:flex-start; }
+  .card { background:var(--card); border:1px solid var(--edge); border-radius:10px; padding:14px; margin-bottom:14px; }
+  .chip { display:inline-block; padding:3px 10px; border-radius:20px; font-size:12px; border:1px solid var(--edge); margin-right:6px; }
+  .chip.on { border-color:var(--ok); color:var(--ok); }
+  .chip.off { border-color:var(--bad); color:var(--bad); }
+  .chip.dimc { color:var(--dim); }
+  label { display:block; font-size:12px; color:var(--dim); margin:8px 0 3px; }
+  select, input[type=text], input[type=number] {
+    width:100%; background:#0a0d12; color:var(--txt); border:1px solid var(--edge);
+    border-radius:7px; padding:8px 10px; font-size:14px; }
+  button { background:#21262d; color:var(--txt); border:1px solid var(--edge);
+           border-radius:7px; padding:8px 14px; font-size:14px; cursor:pointer; }
+  button.acc { background:#1f6feb; border-color:#1f6feb; color:#fff; }
+  button.bad { background:#b62324; border-color:#b62324; color:#fff; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .brow { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
+  #log { font:12px/1.5 ui-monospace,monospace; background:#0a0d12; border:1px solid var(--edge);
+         border-radius:7px; padding:10px; height:200px; overflow:auto; white-space:pre-wrap; }
+  .grid3 { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:0 12px; }
+  .muted { color:var(--dim); font-size:12px; }
+  #xmNowProg { font-weight:600; margin-top:3px; word-break:break-word; }
+  #xmNowDetails { margin-top:2px; font-size:12px; color:var(--dim); }
+  .xmbox { background:#0a0d12; border:1px solid var(--edge); border-radius:7px; padding:8px 10px; margin-top:8px; }
+  #prList, #prDetail, #srchList, #srchDetail { max-height:300px; overflow:auto; border:1px solid var(--edge);
+        border-radius:7px; background:#0a0d12; }
+  #prDetail, #srchDetail { padding:8px; }
+  .prItem { padding:6px 9px; border-bottom:1px solid #21262d; cursor:pointer; }
+  .prItem:hover { background:#1c2128; }
+  .prItem.dim { opacity:.45; cursor:default; }
+  .prNaam { font-weight:600; font-size:13px; }
+  .prMeta { font-size:11px; color:var(--dim); }
+  .cols { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-start; }
+  .cols > * { flex:1; min-width:230px; }
+  table { width:100%; border-collapse:collapse; }
+  td { padding:2px 5px; font-size:12px; }
+  .freq { font-family:ui-monospace,monospace; }
+  .msg { margin-top:8px; font-size:12px; min-height:16px; }
+  .tijden { display:flex; gap:14px; flex-wrap:wrap; margin-top:10px; }
+  .tijdvak { flex:1; min-width:150px; background:#0a0d12; border:1px solid var(--edge);
+             border-radius:7px; padding:8px 10px; }
+  .tijdgroot { font:600 20px/1.2 ui-monospace,monospace; color:var(--txt); }
+</style>
+</head>
+<body>
+<h1>⚡ Spooky2 Control</h1>
+<div class="sub">XM Pro-aansturing · Pi :5013</div>
+
+<div class="card" id="presetCard">
+  <h3 style="margin:0 0 8px">📋 Presets — Preset Collections</h3>
+  <div class="grid3">
+    <div><label>Categorie</label><select id="prCat"></select></div>
+    <div><label>Submap</label><select id="prSub"></select></div>
+    <div><label>Zoeken</label><input type="text" id="prSearch" placeholder="naam…"></div>
+  </div>
+  <div class="grid3" style="margin-top:6px">
+    <div><label>Amplitude (V p-p)</label><input type="number" id="runAmp" value="0.5" step="0.1" min="0" max="20"></div>
+    <div><label>Golfvorm</label>
+      <select id="runWave">
+        <option value="square" selected>square (blok)</option>
+        <option value="sine">sine (sinus)</option>
+        <option value="sawtooth">sawtooth (zaagtand)</option>
+        <option value="triangle">triangle (driehoek)</option>
+      </select>
+    </div>
+    <div style="display:flex; align-items:flex-end; gap:8px">
+      <button class="acc" id="btnStartSel" style="flex:2">▶ Start gekozen preset</button>
+      <button class="bad" id="btnStopRun" style="flex:1">■ Stop</button>
+    </div>
+  </div>
+
+  <div class="cols" style="margin-top:8px">
+    <div id="prList"></div>
+    <div id="prDetail"><span class="muted">kies links een preset</span></div>
+  </div>
+
+  <div id="liveBox" class="xmbox" style="display:none; margin-top:10px; border-color:var(--acc)">
+    <div class="muted" style="font-size:11px; letter-spacing:.06em; text-transform:uppercase">Nu aan het draaien</div>
+    <div style="font:600 30px/1.15 ui-monospace,monospace; color:var(--acc); margin-top:4px" id="liveFreq">— Hz</div>
+    <div id="liveName" style="font-weight:600; margin-top:2px">—</div>
+    <div class="muted" id="liveMeta" style="margin-top:2px">—</div>
+    <div class="tijden">
+      <div class="tijdvak">
+        <div class="muted">Totaal nog</div>
+        <div class="tijdgroot" id="liveTotaal">—</div>
+        <div class="muted" id="liveKlaar">—</div>
+      </div>
+      <div class="tijdvak">
+        <div class="muted">Dit sub-programma nog</div>
+        <div class="tijdgroot" id="liveSub">—</div>
+        <div class="muted" id="liveSubMeta">—</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card" id="statusCard">
+  <span id="chipS2" class="chip dimc">s2: ?</span>
+  <span id="chipXm" class="chip dimc">XM Pro: ?</span>
+  <span id="chipOut" class="chip dimc">output: ?</span>
+  <div class="muted" id="statusDetail"></div>
+</div>
+
+<div class="card" id="xmCard">
+  <h3 style="margin:0 0 8px">🔌 XM Pro — directe aansturing</h3>
+  <div><span id="xmChip" class="chip dimc">XM Pro: ?</span></div>
+
+  <div class="xmbox">
+    <div class="muted" style="font-size:11px; letter-spacing:.06em; text-transform:uppercase">Nu actief op de kast</div>
+    <div id="xmNowProg">—</div>
+    <div id="xmNowDetails">—</div>
+  </div>
+
+  <label>Programmanaam op het scherm</label>
+  <div class="brow" style="margin-top:0">
+    <input type="text" id="xProg" placeholder="bv. Detox Heavy Metals 1" maxlength="60" style="flex:1">
+    <button class="acc" id="btnXProg">Laden</button>
+  </div>
+
+  <div class="grid3">
+    <div><label>Frequentie (Hz)</label><input type="number" id="xFreq" value="728" step="0.01" min="0" max="100000"></div>
+    <div><label>Amplitude (V p-p)</label><input type="number" id="xAmp" value="0.1" step="0.1" min="0" max="20"></div>
+    <div><label>Golfvorm</label>
+      <select id="xWave">
+        <option value="square">square (blok)</option>
+        <option value="sine">sine (sinus)</option>
+        <option value="sawtooth">sawtooth (zaagtand)</option>
+        <option value="triangle">triangle (driehoek)</option>
+      </select>
+    </div>
+  </div>
+  <div class="brow">
+    <button class="acc" id="btnXApply">Zetten</button>
+    <button id="btnXOn">Output aan</button>
+    <button class="bad" id="btnXOff">Output uit</button>
+  </div>
+  <div class="msg" id="xmNow"></div>
+  <div class="muted" style="margin-top:4px">
+    De naam verschijnt op het scherm van de kast en de frequentie blijft zichtbaar.
+    Leegmaken: veld leegmaken en op <b>Laden</b> drukken.
+  </div>
+  <div class="muted" style="margin-top:4px">
+    Unlock (<code>:r98</code> → <code>:w99</code>) is verplicht; frequenties gaan in centiHz met <code>000</code> als unitveld.
+  </div>
+</div>
+
+<div class="card" id="searchCard">
+  <h3 style="margin:0 0 8px">🔎 Presets zoeken — alle 40.000</h3>
+  <input type="text" id="srch" placeholder="zoek op naam… (bv. detox, tinnitus, lyme)">
+  <div class="cols" style="margin-top:8px">
+    <div id="srchList"></div>
+    <div id="srchDetail"><span class="muted">zoek links en kies een preset</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <h3 style="margin:0 0 8px">📜 Log</h3>
+  <div id="log">—</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const WAVE_NL = {sine:'sinus', square:'blok', sawtooth:'zaagtand', triangle:'driehoek'};
+
+async function status() {
+  let d;
+  try { d = await (await fetch('/api/status')).json(); } catch (e) { return; }
+  $('chipS2').textContent = 's2: ' + (d.s2_present ? 'aanwezig' : 'ontbreekt');
+  $('chipS2').className = 'chip ' + (d.s2_present ? 'on' : 'off');
+  $('chipOut').textContent = 'output: ' + (d.running ? 'loopt' : 'uit');
+  $('chipOut').className = 'chip ' + (d.running ? 'on' : 'dimc');
+  $('statusDetail').textContent = 'ports: ' + (d.serial_ports || []).join(',');
+}
+
+async function pollLog() {
+  let d;
+  try { d = await (await fetch('/api/log')).json(); } catch (e) { return; }
+  const el = $('log');
+  const stick = el.scrollHeight - el.scrollTop - el.clientHeight < 30;
+  el.textContent = d.log || '—';
+  if (stick) el.scrollTop = el.scrollHeight;
+}
+
+function meld(txt, kleur) {
+  const el = $('xmNow');
+  el.textContent = txt || '';
+  el.style.color = kleur || 'var(--warn)';
+}
+
+async function xmStatus() {
+  let d;
+  try { d = await (await fetch('/api/xm/status')).json(); }
+  catch (e) { $('xmChip').textContent = 'XM Pro: geen verbinding'; $('xmChip').className = 'chip off'; return; }
+  const c = $('xmChip');
+  c.textContent = 'XM Pro: ' + (d.connected ? 'verbonden (' + String(d.port || '').replace('/dev/', '') + ')' : 'niet gevonden');
+  c.className = 'chip ' + (d.connected ? 'on' : 'off');
+  $('chipXm').textContent = 'XM Pro: ' + (d.connected ? 'verbonden' : 'niet gevonden');
+  $('chipXm').className = 'chip ' + (d.connected ? 'on' : 'off');
+
+  const n = d.now || {};
+  $('xmNowProg').textContent = n.program || 'geen programma geladen';
+  const bits = [];
+  if (n.freq != null) bits.push(Number(n.freq).toLocaleString('nl', {maximumFractionDigits: 3}) + ' Hz');
+  if (n.amp != null) bits.push(n.amp + ' V');
+  if (n.wave) bits.push(WAVE_NL[n.wave] || n.wave);
+  bits.push(n.out ? '● output AAN' : '○ output uit');
+  $('xmNowDetails').textContent = bits.join('  ·  ');
+
+  if (n.freq != null && !$('xFreq').dataset.touched) $('xFreq').value = n.freq;
+  if (n.amp != null && !$('xAmp').dataset.touched) $('xAmp').value = n.amp;
+  if (n.wave && !$('xWave').dataset.touched) $('xWave').value = n.wave;
+  if (n.program && !$('xProg').value) $('xProg').value = n.program;
+}
+
+async function xmSet(body, label) {
+  let d;
+  try {
+    d = await (await fetch('/api/xm/set', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body)
+    })).json();
+  } catch (e) { meld('⚠ geen antwoord van de server', 'var(--bad)'); return; }
+  if (d.error) { meld('⚠ ' + d.error, 'var(--bad)'); return; }
+  const fout = Object.entries(d.acks || {}).filter(kv => !String(kv[1]).toLowerCase().includes('ok'));
+  meld(fout.length ? ('⚠ ' + fout.map(kv => kv[0] + ': ' + kv[1]).join(' · ')) : ('✓ ' + label),
+       fout.length ? 'var(--bad)' : 'var(--ok)');
+  xmStatus();
+}
+
+$('btnXApply').onclick = () => xmSet({
+  freq: parseFloat($('xFreq').value),
+  amp: parseFloat($('xAmp').value),
+  waveform: $('xWave').value
+}, 'frequentie, amplitude en golfvorm gezet');
+$('btnXOn').onclick = () => xmSet({output: true}, 'output aan');
+$('btnXOff').onclick = () => xmSet({output: false}, 'output uit');
+$('btnXProg').onclick = () => {
+  const naam = $('xProg').value.trim();
+  if (!naam) { meld('⚠ vul eerst een programmanaam in'); return; }
+  xmSet({program: naam}, 'programmanaam op de kast gezet');
+};
+['xFreq', 'xAmp', 'xWave'].forEach(id => {
+  $(id).addEventListener('input', () => { $(id).dataset.touched = '1'; });
+});
+
+let PR_TREE = [];
+let gekozen = null;
+async function prTree() {
+  try { PR_TREE = await (await fetch('/api/presets/tree')).json(); } catch (e) { PR_TREE = []; }
+  const c = $('prCat');
+  if (!PR_TREE.length) { c.innerHTML = '<option>— geen index —</option>'; return; }
+  c.innerHTML = PR_TREE.map((x, i) => '<option value="' + i + '">' + x.naam + ' (' + x.n + ')</option>').join('');
+  c.onchange = prSubs;
+  prSubs();
+}
+
+async function prSubs() {
+  const cat = PR_TREE[+$('prCat').value] || {subs: [], n: 0};
+  const sub = $('prSub');
+  sub.innerHTML = '<option value="">— alles in deze map (' + cat.n + ') —</option>' +
+    cat.subs.map(x => '<option value="' + x.naam + '">' + x.naam + ' (' + x.n + ')</option>').join('');
+  sub.onchange = prItems;
+  prItems();
+}
+
+async function prItems() {
+  const cat = (PR_TREE[+$('prCat').value] || {}).naam || '';
+  const sub = $('prSub').value || '';
+  const q = $('prSearch').value.trim();
+  let d = [];
+  try {
+    d = await (await fetch('/api/presets/items?cat=' + encodeURIComponent(cat) +
+                           '&sub=' + encodeURIComponent(sub) +
+                           '&q=' + encodeURIComponent(q))).json();
+  } catch (e) {}
+  const box = $('prList');
+  if (!Array.isArray(d) || !d.length) { box.innerHTML = '<div class="muted" style="padding:8px">niets gevonden</div>'; return; }
+  box.innerHTML = d.map((x, i) =>
+    '<div class="prItem' + (x.lokaal ? '' : ' dim') + '" data-i="' + i + '">' +
+      '<div class="prNaam">' + x.naam + '</div>' +
+      '<div class="prMeta">' + (x.lokaal ? (x.aantal + ' freq · ' + x.min + ' min') : 'niet op de Pi') + '</div>' +
+    '</div>').join('');
+  box.querySelectorAll('.prItem').forEach(el => {
+    const x = d[+el.dataset.i];
+    if (x.lokaal) el.onclick = () => { gekozen = x.naam; prDetail(x.naam); };
+  });
+}
+
+async function prDetail(naam) {
+  let d;
+  try { d = await (await fetch('/api/presets/detail?naam=' + encodeURIComponent(naam))).json(); }
+  catch (e) { $('prDetail').innerHTML = '<span class="muted">kon niet laden</span>'; return; }
+  if (d.error) { $('prDetail').innerHTML = '<span class="muted">' + d.error + '</span>'; return; }
+  const rijen = d.stappen.map((st, i) =>
+    '<tr><td class="muted">' + (i + 1) + '</td>' +
+    '<td class="freq">' + (st.f2 != null ? (st.f + ' → ' + st.f2) : st.f) + ' Hz</td>' +
+    '<td class="muted">' + Math.round(st.sec / 60) + ' min</td></tr>').join('');
+  $('prDetail').innerHTML = '<div style="font-weight:600">' + d.naam + '</div>' +
+    '<div class="prMeta" style="margin-bottom:6px">' + d.stappen.length + ' frequenties · ' + d.min + ' min</div>' +
+    (d.stappen.length ? '<table>' + rijen + '</table>'
+                      : '<span class="muted">geen frequenties (shell-preset)</span>') +
+    (d.stappen.length ? '<div class="brow" style="margin-top:8px">' +
+      '<button class="acc" id="prStart">▶ Start deze preset</button></div>' : '');
+  if (d.stappen.length) { gekozen = d.naam; $('prStart').onclick = () => startPreset(d.naam); }
+}
+
+async function srchRun() {
+  const q = $('srch').value.trim();
+  const box = $('srchList');
+  if (q.length < 2) { box.innerHTML = '<div class="muted" style="padding:8px">minimaal 2 tekens</div>'; return; }
+  let d = [];
+  try { d = await (await fetch('/api/presets/search?q=' + encodeURIComponent(q))).json(); } catch (e) {}
+  if (!Array.isArray(d) || !d.length) { box.innerHTML = '<div class="muted" style="padding:8px">niets gevonden</div>'; return; }
+  box.innerHTML = d.map((x, i) =>
+    '<div class="prItem" data-i="' + i + '">' +
+      '<div class="prNaam">' + x.naam + '</div>' +
+      '<div class="prMeta">' + x.aantal + ' freq · ' + x.min + ' min</div>' +
+    '</div>').join('');
+  box.querySelectorAll('.prItem').forEach(el => {
+    const x = d[+el.dataset.i];
+    el.onclick = () => { gekozen = x.naam; srchDetail(x.naam); };
+  });
+}
+
+async function srchDetail(naam) {
+  let d;
+  try { d = await (await fetch('/api/presets/detail?naam=' + encodeURIComponent(naam))).json(); }
+  catch (e) { $('srchDetail').innerHTML = '<span class="muted">kon niet laden</span>'; return; }
+  if (d.error) { $('srchDetail').innerHTML = '<span class="muted">' + d.error + '</span>'; return; }
+  const rijen = d.stappen.slice(0, 200).map((st, i) =>
+    '<tr><td class="muted">' + (i + 1) + '</td>' +
+    '<td class="freq">' + (st.f2 != null ? (st.f + ' → ' + st.f2) : st.f) + ' Hz</td>' +
+    '<td class="muted">' + Math.round(st.sec / 60) + ' min</td></tr>').join('');
+  let html = '<div style="font-weight:600">' + d.naam + '</div>' +
+    '<div class="prMeta" style="margin-bottom:6px">' + d.stappen.length + ' frequenties · ' + d.min + ' min</div>';
+  if (d.programmas && d.programmas.length) {
+    html += '<div class="prMeta" style="margin-bottom:6px">programma\'s: ' + d.programmas.slice(0, 8).join(' · ') +
+            (d.programmas.length > 8 ? ' …' : '') + '</div>';
+  }
+  html += d.stappen.length ? '<table>' + rijen + '</table>' : '<span class="muted">geen frequenties (shell-preset)</span>';
+  if (d.stappen.length) html += '<div class="brow" style="margin-top:8px"><button class="acc" id="srchStart">▶ Start deze preset</button></div>';
+  if (d.note) html += '<div class="muted" style="white-space:pre-wrap; margin-top:8px">' + d.note + '</div>';
+  $('srchDetail').innerHTML = html;
+  if (d.stappen.length) { gekozen = d.naam; $('srchStart').onclick = () => startPreset(d.naam); }
+}
+
+let _prT = null, _srchT = null;
+$('prSearch').addEventListener('input', () => { clearTimeout(_prT); _prT = setTimeout(prItems, 350); });
+$('srch').addEventListener('input', () => { clearTimeout(_srchT); _srchT = setTimeout(srchRun, 400); });
+
+/* ---------- preset starten + live frequentie ---------- */
+async function startPreset(naam) {
+  const amp = parseFloat($('runAmp').value);
+  const wave = $('runWave').value;
+  if (!confirm('Preset starten?\n\n' + naam + '\n' + amp + ' V, ' + wave + ', output gaat aan.')) return;
+  let r;
+  try {
+    r = await (await fetch('/api/xm/run', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({preset: naam, amp: amp, waveform: wave})
+    })).json();
+  } catch (e) { alert('geen antwoord van de server'); return; }
+  if (r.error) { alert(r.error); return; }
+  meld('▶ ' + naam + ' — ' + r.stappen + ' frequenties, ' + Math.round(r.totaal_min) + ' min', 'var(--ok)');
+  $('liveBox').style.display = '';
+  pollLive();
+}
+
+async function stopRun() {
+  await fetch('/api/xm/stop', {method: 'POST'});
+  meld('gestopt · output uit');
+  pollLive();
+}
+
+function mmssLang(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const u = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s2 = sec % 60;
+  if (u) return u + ' u ' + m + ' min';
+  return m + ' min ' + (s2 < 10 ? '0' : '') + s2 + ' s';
+}
+
+function klok(epoch) {
+  const d = new Date(epoch * 1000);
+  return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+function mmss(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const m = Math.floor(sec / 60), r2 = sec % 60;
+  return m + ':' + (r2 < 10 ? '0' : '') + r2;
+}
+
+async function pollLive() {
+  let d;
+  try { d = await (await fetch('/api/xm/live')).json(); } catch (e) { return; }
+  const box = $('liveBox');
+  if (!d.active) {
+    if (d.finished) {
+      box.style.display = '';
+      $('liveFreq').textContent = 'klaar';
+      $('liveName').textContent = d.error ? ('⚠ ' + d.error) : 'preset afgelopen · output uit';
+      $('liveMeta').textContent = '';
+    } else {
+      box.style.display = 'none';
+    }
+    return;
+  }
+  box.style.display = '';
+  const st = d.stap;
+  $('liveTotaal').textContent = d.left_s != null ? mmssLang(d.left_s) : '—';
+  $('liveKlaar').textContent = d.eta ? ('klaar rond ' + klok(d.eta)) : ('van ' + mmssLang(d.total_s || 0));
+  if (st) {
+    const f = st.f2 != null ? (st.f + ' → ' + st.f2)
+              : Number(st.f).toLocaleString('nl', {maximumFractionDigits: 3});
+    $('liveFreq').textContent = f + ' Hz';
+    $('liveName').textContent = st.label || d.name || '—';
+    $('liveMeta').textContent = 'stap ' + st.nr + ' / ' + st.van +
+      '  ·  deze stap nog ' + mmss(st.step_left_s) + ' van ' + mmss(st.sec) +
+      '  ·  ' + mmss(d.done_s || 0) + ' van ' + mmss(d.total_s) + ' gedaan';
+    $('liveSub').textContent = mmssLang(st.sub_left_s);
+    $('liveSubMeta').textContent = st.sub_steps > 1
+      ? (st.sub_steps + ' frequenties in dit sub-programma')
+      : 'laatste frequentie van dit sub-programma';
+  } else {
+    $('liveFreq').textContent = '— Hz';
+    $('liveName').textContent = d.name || '—';
+    $('liveMeta').textContent = 'starten…';
+    $('liveSub').textContent = '—';
+    $('liveSubMeta').textContent = '';
+  }
+}
+
+$('btnStopRun').onclick = stopRun;
+$('btnStartSel').onclick = () => {
+  if (!gekozen) { alert('Kies eerst een preset in de lijst'); return; }
+  startPreset(gekozen);
+};
+
+status(); pollLog(); xmStatus(); prTree(); pollLive();
+setInterval(status, 5000); setInterval(pollLog, 2000); setInterval(xmStatus, 5000); setInterval(pollLive, 1500);
+</script>
+</body>
+</html>

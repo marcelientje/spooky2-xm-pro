@@ -1,0 +1,7 @@
+# presets: 40.000 bestanden, 330 MB — horen niet in git
+presets/
+runs/
+__pycache__/
+*.pyc
+index_nieuw.html
+*.log
