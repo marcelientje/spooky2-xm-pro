@@ -8,6 +8,7 @@ Een 'ok' alleen is geen bewijs; het display van de kast moet meeveranderen.
 Registers: 20 output (beide kanalen), 21/22 golfvorm, 23/24 frequentie (centiHz),
 25/26 amplitude (millivolt, p-p), 27/28 offset, 29/30 duty, 31 fase.
 """
+import json
 import os
 import re
 import sys
@@ -212,7 +213,7 @@ def parse_steps(path, met_naam=False):
                     continue
                 if item.startswith('~'):
                     # ~6891BC97498,   -> code + B + C/L + centiHz  (974,98 Hz)
-                    m3 = re.match(r'~\d+B[CL](\d+)$', item)
+                    m3 = re.match(r'~\d+B[CLR]*(\d+)$', item)
                     if not m3:
                         continue
                     try:
@@ -315,7 +316,61 @@ def _stap_batch(port, f, label, amp, wave=None, setup=False):
         return False
 
 
-def _worker(steps, name, amp, wave, showname=False, rid=None):
+RUNFILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'runs', 'active.json')
+
+
+def _save_run(steps, name, amp, wave, idx, rid, started):
+    """Bewaar de lopende keten op schijf, zodat een herstart van de dienst
+    (of van de Pi) de keten kan hervatten in plaats van hem te verliezen."""
+    try:
+        os.makedirs(os.path.dirname(RUNFILE), exist_ok=True)
+        tijd = time.strftime('%Y-%m-%d %H:%M:%S')
+        with open(RUNFILE + '.tmp', 'w') as fh:
+            json.dump({'run_id': rid, 'name': name, 'amp': amp, 'wave': wave,
+                       'idx': idx, 'started': started, 'bewaard': tijd,
+                       'steps': [list(x) for x in steps]}, fh)
+        os.replace(RUNFILE + '.tmp', RUNFILE)
+    except Exception as e:
+        _xlog('kon runstate niet bewaren: %s' % e)
+
+
+def _clear_run():
+    try:
+        if os.path.exists(RUNFILE):
+            os.remove(RUNFILE)
+    except Exception:
+        pass
+
+
+def _resume_on_boot():
+    """Hervat een keten die door een herstart is afgebroken."""
+    if not os.path.exists(RUNFILE):
+        return False
+    try:
+        with open(RUNFILE) as fh:
+            st = json.load(fh)
+    except Exception:
+        return False
+    steps = [tuple(x) for x in (st.get('steps') or [])]
+    idx = int(st.get('idx') or 0)
+    if not steps or idx >= len(steps) - 1:
+        _clear_run()
+        return False
+    with _run_lock:
+        if _run['active']:
+            return False
+        _run.update(active=True, stop=False, error=None, finished=None,
+                    name=st.get('name'), steps=steps, idx=idx,
+                    started=time.time() - sum(float(x[2] or 0) for x in steps[:idx]),
+                    run_id='hervat-%d' % int(time.time()))
+        rid = _run['run_id']
+    _xlog('keten HERVAT vanaf stap %d van %d (%s)' % (idx + 1, len(steps), st.get('name')))
+    threading.Thread(target=_worker, args=(steps, st.get('name'), st.get('amp'), st.get('wave')),
+                     kwargs={'rid': rid, 'start_i': idx}, daemon=True).start()
+    return True
+
+
+def _worker(steps, name, amp, wave, showname=False, rid=None, start_i=0):
     d = open_device()
     if d is None:
         with _run_lock:
@@ -328,15 +383,16 @@ def _worker(steps, name, amp, wave, showname=False, rid=None):
         except Exception:
             pass
         # opstartreeks + eerste stap, in een LOS proces
-        eerste_label = steps[0][3] if len(steps[0]) > 3 and steps[0][3] else name
-        if not _stap_batch(port, steps[0][0], eerste_label, amp, wave, setup=True):
+        eerste_label = steps[start_i][3] if len(steps[start_i]) > 3 and steps[start_i][3] else name
+        if not _stap_batch(port, steps[start_i][0], eerste_label, amp, wave, setup=True):
             _xlog('start: eerste stap mislukt')
         _state['program'] = str(name)[:60]
 
         _state['amp'] = float(amp)
         _state['wave'] = {v: k for k, v in WAVES.items()}.get(wave, 'square')
         _huidig = None
-        for i, stap in enumerate(steps):
+        for i in range(start_i, len(steps)):
+            stap = steps[i]
             f1, f2, dw = stap[0], stap[1], stap[2]
             label = stap[3] if len(stap) > 3 else None
             if label and label != _huidig:
@@ -350,6 +406,7 @@ def _worker(steps, name, amp, wave, showname=False, rid=None):
                 _run['step_started'] = time.time()
             _state['freq'] = f1
             _state['out'] = True
+            _save_run(steps, name, amp, wave, i, rid, _run.get('started'))
 
             if f2 is None:
                 _stap_batch(port, f1, label or name, amp)
@@ -398,6 +455,7 @@ def _worker(steps, name, amp, wave, showname=False, rid=None):
             _safe_output_off()
             with _run_lock:
                 _run.update(active=False, finished=time.time(), idx=-1, freq=None, step_started=None)
+            _clear_run()
 
 
 # ---------- routes ----------
@@ -689,3 +747,10 @@ def presets_search():
                     'lokaal': True})
     out.sort(key=lambda y: y['naam'].lower())
     return jsonify(out[:150])
+
+
+# Een keten die door een herstart van de dienst of de Pi is afgebroken, hervatten.
+try:
+    _resume_on_boot()
+except Exception as _e:      # nooit de app laten stuklopen op dit herstelpad
+    _xlog('hervatten bij opstart mislukt: %s' % _e)
