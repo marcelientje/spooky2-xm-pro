@@ -32,7 +32,8 @@ _dev_port = None
 _dev_lock = threading.Lock()
 _run_lock = threading.Lock()
 _run = {'active': False, 'name': None, 'steps': [], 'idx': -1, 'started': None,
-        'finished': None, 'stop': False, 'freq': None, 'amp': None, 'error': None}
+        'finished': None, 'stop': False, 'freq': None, 'amp': None, 'error': None,
+        'run_id': 0}
 
 # actuele toestand van de kast (laatste geslaagde writes) — altijd zichtbaar in de UI
 _state = {'program': None, 'freq': None, 'amp': None, 'wave': None, 'out': False,
@@ -98,8 +99,8 @@ def _safe_output_off():
     try:
         d.output(False, 0)
         d.output(False, 1)
-        d.set_amp(0, 0)
-        d.set_amp(1, 0)
+        d.set_amp(0.0, 1)
+        d.set_amp(0.0, 2)
     except Exception:
         pass
 
@@ -107,7 +108,10 @@ def _safe_output_off():
 # ---------- presets ----------
 
 def parse_steps(path, met_naam=False):
-    """Lees een preset en geef [(f1, f2|None, dwell_sec), ...] terug.
+    """Lees een preset en geef [(f1, f2|None, dwell_sec|None), ...] terug.
+
+    dwell None = staat niet in het bestand (DNA/peptide-presets); de keten
+    gebruikt dan de standaard-dwell uit de interface.
 
     Twee formaten:
       - s2-formaat:  :List4 = "f=dwell ..."  (komma = stap-einde)
@@ -163,7 +167,8 @@ def parse_steps(path, met_naam=False):
                 fr = _freq(freq)
                 if dw is None or fr is None:
                     continue
-                steps.append((fr[0], fr[1], dw))
+                stap = (fr[0], fr[1], dw)
+                steps.append(stap + (None,) if met_naam else stap)
         return steps
 
     # --- Spooky2-formaat: per programma een eigen regel ---
@@ -195,12 +200,23 @@ def parse_steps(path, met_naam=False):
                 if not item:
                     continue
                 if item.startswith('`'):
+                    # `8365BL 827,   -> code + centiHz; dwell staat niet in het bestand
                     delen = item.split()
                     if len(delen) < 2:
                         continue
                     try:
-                        # waarde is centiHz (max 9.999.373 -> 99.993,73 Hz)
-                        stap = (float(delen[-1]) / 100.0, None, 0.0)
+                        stap = (float(delen[-1]) / 100.0, None, None)
+                    except ValueError:
+                        continue
+                    steps.append(stap + (naam,) if met_naam else stap)
+                    continue
+                if item.startswith('~'):
+                    # ~6891BC97498,   -> code + B + C/L + centiHz  (974,98 Hz)
+                    m3 = re.match(r'~\d+B[CL](\d+)$', item)
+                    if not m3:
+                        continue
+                    try:
+                        stap = (float(m3.group(1)) / 100.0, None, None)
                     except ValueError:
                         continue
                     steps.append(stap + (naam,) if met_naam else stap)
@@ -218,6 +234,15 @@ def parse_steps(path, met_naam=False):
 
 
 # ---------- keten-worker ----------
+
+def _xlog(txt):
+    """Kleine diagnosticus: schrijft naar /tmp/xm_steps.log (max 400 regels)."""
+    try:
+        with open('/tmp/xm_steps.log', 'a') as f:
+            f.write('%s %s\n' % (time.strftime('%H:%M:%S'), txt))
+    except Exception:
+        pass
+
 
 def _ensure_unlock(d):
     """Controleer of de kast schrijfacties accepteert; unlock opnieuw als het moet.
@@ -251,103 +276,128 @@ def _set_freq_safe(f, d):
     seriele verbinding blijft bestaan.
     """
     try:
-        r = d.set_freq(0, f)
+        r = d.set_freq(f, 1)
     except Exception:
         return False
     if 'ok' in str(r).lower():
         return True
     if _ensure_unlock(d):
         try:
-            r = d.set_freq(0, f)
+            r = d.set_freq(f, 1)
         except Exception:
             return False
     return 'ok' in str(r).lower()
 
 
 def _set_freq(f, d):
-    d.set_freq(0, f)
+    d.set_freq(f, 1)
 
 
-def _worker(steps, name, amp, wave, showname=False):
+def _stap_batch(port, f, label, amp, wave=None, setup=False):
+    """Zet één stap op de kast via een LOS proces (xm_step.py).
+
+    Waarom een subprocess: vanuit het langlopende Flask-proces antwoordt de kast
+    'ok' op alles, maar verandert het display niet. Exact dezelfde reeks vanuit
+    een vers proces werkt wel (herhaald bewezen op de kast, 17-12-2026).
+    """
+    import json as _json
+    import subprocess as _sub
+    cfg = {'port': port, 'f': float(f), 'label': str(label or '')[:60],
+           'amp': float(amp), 'wave': wave, 'setup': bool(setup)}
+    try:
+        r = _sub.run([sys.executable, '/home/pi/.python/spooky2/xm_step.py', _json.dumps(cfg)],
+                     capture_output=True, text=True, timeout=30)
+        uit = (r.stdout or '').strip() or (r.stderr or '').strip()[:120]
+        _xlog('stap f=%s -> %s' % (f, uit[:120]))
+        return r.returncode == 0 and '"ok": true' in uit
+    except Exception as e:
+        _xlog('stap f=%s subprocess fout: %s' % (f, e))
+        return False
+
+
+def _worker(steps, name, amp, wave, showname=False, rid=None):
     d = open_device()
     if d is None:
         with _run_lock:
             _run.update(active=False, error='XM Pro niet gevonden')
         return
+    port = getattr(d, 'port', None)
     try:
-        # Naam WEL laden (verschijnt op het scherm), maar NOOIT :w681:
-        # die vlag zet de kast in programma-stand en dan blijven OUT 1/2 op nul.
         try:
-            d.program_name(str(name)[:60])
-            _state['program'] = str(name)[:60]
+            d.close()
         except Exception:
             pass
-        if not _ensure_unlock(d):
-            with _run_lock:
-                _run['error'] = 'unlock mislukt - de kast weigert frequenties (zet hem even uit en aan)'
-            return
-        # opstartreeks zoals de Windows-software die stuurt: zet de uitgangstrap
-        # en de kanalen klaar. Zonder deze reeks blijft OUT 1/OUT 2 op nul staan.
-        try:
-            d.setup_like_vendor()
-        except Exception:
-            pass
-        d.set_waveform(0, wave)
-        d.set_amp(0, 0)
-        _huidig = None
-        _set_freq_safe(steps[0][0], d)
-        time.sleep(0.25)
-        d.set_amp(0, amp)
-        d.output(True, 0)
+        # opstartreeks + eerste stap, in een LOS proces
+        eerste_label = steps[0][3] if len(steps[0]) > 3 and steps[0][3] else name
+        if not _stap_batch(port, steps[0][0], eerste_label, amp, wave, setup=True):
+            _xlog('start: eerste stap mislukt')
+        _state['program'] = str(name)[:60]
+
         _state['amp'] = float(amp)
         _state['wave'] = {v: k for k, v in WAVES.items()}.get(wave, 'square')
+        _huidig = None
         for i, stap in enumerate(steps):
             f1, f2, dw = stap[0], stap[1], stap[2]
             label = stap[3] if len(stap) > 3 else None
             if label and label != _huidig:
                 _huidig = label
-                # naam bijwerken mag (:n00), maar nooit :w681 -> programma-stand
-                # zet OUT 1/OUT 2 op nul.
-                try:
-                    d.program_name(str(label)[:60])
-                    _state['program'] = str(label)[:60]
-                except Exception:
-                    pass
                 _state['label'] = str(label)[:60]
             with _run_lock:
-                if _run['stop']:
+                if _run['stop'] and (_run.get('run_id') == rid):
                     break
                 _run['idx'] = i
                 _run['freq'] = f1
                 _run['step_started'] = time.time()
             _state['freq'] = f1
             _state['out'] = True
+
             if f2 is None:
-                _set_freq_safe(f1, d)
+                _stap_batch(port, f1, label or name, amp)
                 t0 = time.time()
                 while time.time() - t0 < dw:
                     with _run_lock:
-                        if _run['stop']:
+                        if _run['stop'] and (_run.get('run_id') == rid):
                             break
                     time.sleep(0.2)
             else:
-                n = max(2, min(60, int(dw)))
-                for k in range(n):
-                    with _run_lock:
-                        if _run['stop']:
-                            break
-                    f = f1 + (f2 - f1) * k / (n - 1)
-                    _set_freq_safe(f, d)
-                    with _run_lock:
-                        _run['freq'] = f
-                    time.sleep(dw / n)
+                # sweep: één sessie openhouden voor de hele stap
+                g = None
+                try:
+                    g = GenXPro(port)
+                    g.authenticate()
+                    g.program_name(str(label or name)[:60])
+                    g.send(':w680', 0.8)
+                    g.set_amp(amp, 1)
+                    g.output(True, 0)
+                    n = max(2, min(60, int(dw)))
+                    for k in range(n):
+                        with _run_lock:
+                            if _run['stop']:
+                                break
+                        f = f1 + (f2 - f1) * k / (n - 1)
+                        g.set_freq(f, 1)
+                        with _run_lock:
+                            _run['freq'] = f
+                        time.sleep(dw / n)
+                except Exception as e:
+                    _xlog('sweep fout: %s' % e)
+                finally:
+                    try:
+                        if g is not None:
+                            g.close()
+                    except Exception:
+                        pass
     except Exception as e:
         with _run_lock:
             _run['error'] = str(e)
     finally:
-        _safe_output_off()
+        # alleen opruimen als er niet al een nieuwe keten is gestart
         with _run_lock:
-            _run.update(active=False, finished=time.time(), idx=-1, freq=None, step_started=None)
+            eigen = (rid is None) or (_run.get('run_id') == rid)
+        if eigen:
+            _safe_output_off()
+            with _run_lock:
+                _run.update(active=False, finished=time.time(), idx=-1, freq=None, step_started=None)
 
 
 # ---------- routes ----------
@@ -381,19 +431,19 @@ def xm_set():
         if b.get('waveform') is not None:
             wname = str(b['waveform']).lower()
             wid = WAVES.get(wname, 100)
-            res['waveform'] = d.set_waveform(0, wid)
+            res['waveform'] = d.set_waveform(wid, 1)
             if 'ok' in str(res['waveform']).lower():
                 _state['wave'] = wname
         if b.get('freq') is not None:
-            res['freq'] = d.set_freq(0, float(b['freq']))
+            res['freq'] = d.set_freq(float(b['freq']), 1)
             if 'ok' not in str(res['freq']).lower() and _ensure_unlock(d):
-                res['freq'] = d.set_freq(0, float(b['freq']))
+                res['freq'] = d.set_freq(float(b['freq']), 1)
             if 'ok' in str(res['freq']).lower():
                 _state['freq'] = float(b['freq'])
         if b.get('amp') is not None:
-            res['amp'] = d.set_amp(0, float(b['amp']))
+            res['amp'] = d.set_amp(float(b['amp']), 1)
             if 'ok' not in str(res['amp']).lower() and _ensure_unlock(d):
-                res['amp'] = d.set_amp(0, float(b['amp']))
+                res['amp'] = d.set_amp(float(b['amp']), 1)
             if 'ok' in str(res['amp']).lower():
                 _state['amp'] = float(b['amp'])
         if b.get('output') is not None:
@@ -432,27 +482,35 @@ def xm_run():
             if x:
                 p = PRESETS_DIR / x['pad']
         paths = [p]
-    steps, names = [], []
+    dw_std = float(b.get('dwell') or 60)
+    dw_std = max(1.0, min(3600.0, dw_std))
+    steps, names, onbekend = [], [], 0
     for pth in paths:
         st = parse_steps(pth, met_naam=True)
         if st:
             bestand = Path(str(pth)).stem
             for (f1_, f2_, sec_, lbl_) in st:
+                if not sec_:            # dwell staat niet in de preset
+                    sec_ = dw_std
+                    onbekend += 1
                 steps.append((f1_, f2_, sec_, lbl_ or bestand))
             names.append(bestand)
     if not steps:
-        return jsonify({'error': 'geen stappen gevonden in %s' % (preset or chain)}), 400
+        return jsonify({'error': 'Deze preset bevat geen frequenties die ik kan lezen '
+                                 '(leeg shell-preset of onbekend formaat): %s' % (preset or chain)}), 400
     with _run_lock:
         if _run['active']:
             return jsonify({'error': 'er loopt al een keten'}), 409
+        rid = int(_run.get('run_id') or 0) + 1
         _run.update(active=True, name=(chain or Path(str(preset)).stem) + ' (%d prog, %d stappen)' % (len(names), len(steps)),
                     steps=steps, idx=-1, started=time.time(), finished=None, stop=False,
-                    error=None, freq=None, amp=amp)
+                    error=None, freq=None, amp=amp, run_id=rid)
     showname = bool(b.get('showname'))
-    threading.Thread(target=_worker, args=(steps, chain or preset, amp, wave, showname), daemon=True).start()
+    threading.Thread(target=_worker, args=(steps, chain or preset, amp, wave, showname, rid), daemon=True).start()
     total = sum(s[2] for s in steps)
     return jsonify({'ok': True, 'stappen': len(steps), 'programmas': len(names),
-                    'totaal_min': round(total / 60, 1)})
+                    'totaal_min': round(total / 60, 1), 'dwell': dw_std,
+                    'dwell_onbekend': onbekend})
 
 
 @xm_bp.route('/api/xm/stop', methods=['POST'])
@@ -605,7 +663,8 @@ def presets_detail():
         note = m.group(1).replace('||', '\n').strip()[:3000]
     progs = re.findall(r'"Loaded_Programs=([^"]*)"', txt)
     return jsonify({'naam': naam,
-                    'min': round(sum(y[2] for y in st) / 60.0, 1),
+                    'min': round(sum((y[2] or 0) for y in st) / 60.0, 1),
+                    'dwell_onbekend': sum(1 for y in st if not y[2]),
                     'note': note,
                     'programmas': [x.strip() for x in progs][:60],
                     'stappen': [{'f': y[0], 'f2': y[1], 'sec': y[2]} for y in st]})

@@ -9,6 +9,7 @@
           --acc:#58a6ff; --ok:#3fb950; --warn:#d29922; --bad:#f85149; }
   * { box-sizing:border-box; }
   body { background:var(--bg); color:var(--txt); font:14px/1.45 -apple-system,'Segoe UI',Roboto,sans-serif; margin:0; padding:18px; max-width:1100px; margin-inline:auto; }
+  .top { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
   h1 { font-size:20px; margin:0 0 4px; }
   h3 { font-size:15px; }
   .sub { color:var(--dim); font-size:12px; margin-bottom:14px; }
@@ -27,17 +28,16 @@
   button.acc { background:#1f6feb; border-color:#1f6feb; color:#fff; }
   button.bad { background:#b62324; border-color:#b62324; color:#fff; }
   button:disabled { opacity:.45; cursor:not-allowed; }
+  #langBtn { margin-left:auto; padding:6px 12px; font-size:13px; font-weight:600; }
   .brow { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
   #log { font:12px/1.5 ui-monospace,monospace; background:#0a0d12; border:1px solid var(--edge);
          border-radius:7px; padding:10px; height:200px; overflow:auto; white-space:pre-wrap; }
   .grid3 { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:0 12px; }
   .muted { color:var(--dim); font-size:12px; }
-  #xmNowProg { font-weight:600; margin-top:3px; word-break:break-word; }
-  #xmNowDetails { margin-top:2px; font-size:12px; color:var(--dim); }
   .xmbox { background:#0a0d12; border:1px solid var(--edge); border-radius:7px; padding:8px 10px; margin-top:8px; }
-  #prList, #prDetail, #srchList, #srchDetail { max-height:300px; overflow:auto; border:1px solid var(--edge);
+  #prList, #prDetail { max-height:300px; overflow:auto; border:1px solid var(--edge);
         border-radius:7px; background:#0a0d12; }
-  #prDetail, #srchDetail { padding:8px; }
+  #prDetail { padding:8px; }
   .prItem { padding:6px 9px; border-bottom:1px solid #21262d; cursor:pointer; }
   .prItem:hover { background:#1c2128; }
   .prItem.dim { opacity:.45; cursor:default; }
@@ -56,55 +56,12 @@
 </style>
 </head>
 <body>
-<h1>⚡ Spooky2 Control</h1>
-<div class="sub">XM Pro-aansturing · Pi :5013</div>
-
-<div class="card" id="presetCard">
-  <h3 style="margin:0 0 8px">📋 Presets — Preset Collections</h3>
-  <div class="grid3">
-    <div><label>Categorie</label><select id="prCat"></select></div>
-    <div><label>Submap</label><select id="prSub"></select></div>
-    <div><label>Zoeken</label><input type="text" id="prSearch" placeholder="naam…"></div>
+<div class="top">
+  <div>
+    <h1>⚡ Spooky2 Control</h1>
+    <div class="sub" data-i18n="sub"></div>
   </div>
-  <div class="grid3" style="margin-top:6px">
-    <div><label>Amplitude (V p-p)</label><input type="number" id="runAmp" value="0.5" step="0.1" min="0" max="20"></div>
-    <div><label>Golfvorm</label>
-      <select id="runWave">
-        <option value="square" selected>square (blok)</option>
-        <option value="sine">sine (sinus)</option>
-        <option value="sawtooth">sawtooth (zaagtand)</option>
-        <option value="triangle">triangle (driehoek)</option>
-      </select>
-    </div>
-    <div style="display:flex; align-items:flex-end; gap:8px">
-      <button class="acc" id="btnStartSel" style="flex:2">▶ Start gekozen preset</button>
-      <button class="bad" id="btnStopRun" style="flex:1">■ Stop</button>
-    </div>
-  </div>
-
-  <div class="cols" style="margin-top:8px">
-    <div id="prList"></div>
-    <div id="prDetail"><span class="muted">kies links een preset</span></div>
-  </div>
-
-  <div id="liveBox" class="xmbox" style="display:none; margin-top:10px; border-color:var(--acc)">
-    <div class="muted" style="font-size:11px; letter-spacing:.06em; text-transform:uppercase">Nu aan het draaien</div>
-    <div style="font:600 30px/1.15 ui-monospace,monospace; color:var(--acc); margin-top:4px" id="liveFreq">— Hz</div>
-    <div id="liveName" style="font-weight:600; margin-top:2px">—</div>
-    <div class="muted" id="liveMeta" style="margin-top:2px">—</div>
-    <div class="tijden">
-      <div class="tijdvak">
-        <div class="muted">Totaal nog</div>
-        <div class="tijdgroot" id="liveTotaal">—</div>
-        <div class="muted" id="liveKlaar">—</div>
-      </div>
-      <div class="tijdvak">
-        <div class="muted">Dit sub-programma nog</div>
-        <div class="tijdgroot" id="liveSub">—</div>
-        <div class="muted" id="liveSubMeta">—</div>
-      </div>
-    </div>
-  </div>
+  <button id="langBtn" title="Nederlands / English">🌐 NL</button>
 </div>
 
 <div class="card" id="statusCard">
@@ -115,74 +72,232 @@
 </div>
 
 <div class="card" id="xmCard">
-  <h3 style="margin:0 0 8px">🔌 XM Pro — directe aansturing</h3>
+  <h3 style="margin:0 0 8px" data-i18n="xm_head"></h3>
   <div><span id="xmChip" class="chip dimc">XM Pro: ?</span></div>
 
-  <div class="xmbox">
-    <div class="muted" style="font-size:11px; letter-spacing:.06em; text-transform:uppercase">Nu actief op de kast</div>
-    <div id="xmNowProg">—</div>
-    <div id="xmNowDetails">—</div>
-  </div>
-
-  <label>Programmanaam op het scherm</label>
-  <div class="brow" style="margin-top:0">
-    <input type="text" id="xProg" placeholder="bv. Detox Heavy Metals 1" maxlength="60" style="flex:1">
-    <button class="acc" id="btnXProg">Laden</button>
-  </div>
-
-  <div class="grid3">
-    <div><label>Frequentie (Hz)</label><input type="number" id="xFreq" value="728" step="0.01" min="0" max="100000"></div>
-    <div><label>Amplitude (V p-p)</label><input type="number" id="xAmp" value="0.1" step="0.1" min="0" max="20"></div>
-    <div><label>Golfvorm</label>
-      <select id="xWave">
-        <option value="square">square (blok)</option>
-        <option value="sine">sine (sinus)</option>
-        <option value="sawtooth">sawtooth (zaagtand)</option>
-        <option value="triangle">triangle (driehoek)</option>
-      </select>
-    </div>
-  </div>
   <div class="brow">
-    <button class="acc" id="btnXApply">Zetten</button>
-    <button id="btnXOn">Output aan</button>
-    <button class="bad" id="btnXOff">Output uit</button>
+    <button id="btnXOn" data-i18n="btn_out_on"></button>
+    <button class="bad" id="btnXOff" data-i18n="btn_out_off"></button>
   </div>
   <div class="msg" id="xmNow"></div>
-  <div class="muted" style="margin-top:4px">
-    De naam verschijnt op het scherm van de kast en de frequentie blijft zichtbaar.
-    Leegmaken: veld leegmaken en op <b>Laden</b> drukken.
-  </div>
-  <div class="muted" style="margin-top:4px">
-    Unlock (<code>:r98</code> → <code>:w99</code>) is verplicht; frequenties gaan in centiHz met <code>000</code> als unitveld.
-  </div>
 </div>
 
-<div class="card" id="searchCard">
-  <h3 style="margin:0 0 8px">🔎 Presets zoeken — alle 40.000</h3>
-  <input type="text" id="srch" placeholder="zoek op naam… (bv. detox, tinnitus, lyme)">
+<div class="card" id="presetCard">
+  <h3 style="margin:0 0 8px" data-i18n="preset_head"></h3>
+  <div class="grid3">
+    <div><label data-i18n="lbl_cat"></label><select id="prCat"></select></div>
+    <div><label data-i18n="lbl_sub"></label><select id="prSub"></select></div>
+    <div><label data-i18n="lbl_search"></label><input type="text" id="prSearch" data-i18n-ph="ph_search"></div>
+  </div>
+  <div class="grid3" style="margin-top:6px">
+    <div><label data-i18n="lbl_amp"></label><input type="number" id="runAmp" value="0.5" step="0.1" min="0" max="20"></div>
+    <div><label data-i18n="lbl_dwell"></label><input type="number" id="runDwell" value="60" step="10" min="1" max="3600"></div>
+    <div><label data-i18n="lbl_wave"></label>
+      <select id="runWave">
+        <option value="square" selected data-i18n="wave_square"></option>
+        <option value="sine" data-i18n="wave_sine"></option>
+        <option value="sawtooth" data-i18n="wave_saw"></option>
+        <option value="triangle" data-i18n="wave_tri"></option>
+      </select>
+    </div>
+    <div style="display:flex; align-items:flex-end; gap:8px">
+      <button class="acc" id="btnStartSel" style="flex:2" data-i18n="btn_start_sel"></button>
+      <button class="bad" id="btnStopRun" style="flex:1" data-i18n="btn_stop"></button>
+    </div>
+  </div>
+
   <div class="cols" style="margin-top:8px">
-    <div id="srchList"></div>
-    <div id="srchDetail"><span class="muted">zoek links en kies een preset</span></div>
+    <div id="prList"></div>
+    <div id="prDetail"></div>
+  </div>
+
+  <div id="liveBox" class="xmbox" style="display:none; margin-top:10px; border-color:var(--acc)">
+    <div class="muted" style="font-size:11px; letter-spacing:.06em; text-transform:uppercase" data-i18n="live_head"></div>
+    <div style="font:600 30px/1.15 ui-monospace,monospace; color:var(--acc); margin-top:4px" id="liveFreq">— Hz</div>
+    <div id="liveName" style="font-weight:600; margin-top:2px">—</div>
+    <div class="muted" id="liveMeta" style="margin-top:2px">—</div>
+    <div class="tijden">
+      <div class="tijdvak">
+        <div class="muted" data-i18n="live_total"></div>
+        <div class="tijdgroot" id="liveTotaal">—</div>
+        <div class="muted" id="liveKlaar">—</div>
+      </div>
+      <div class="tijdvak">
+        <div class="muted" data-i18n="live_sub"></div>
+        <div class="tijdgroot" id="liveSub">—</div>
+        <div class="muted" id="liveSubMeta">—</div>
+      </div>
+    </div>
   </div>
 </div>
 
 <div class="card">
-  <h3 style="margin:0 0 8px">📜 Log</h3>
+  <h3 style="margin:0 0 8px" data-i18n="log_head"></h3>
   <div id="log">—</div>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
-const WAVE_NL = {sine:'sinus', square:'blok', sawtooth:'zaagtand', triangle:'driehoek'};
 
+/* ---------- vertalingen ---------- */
+const I18N = {
+  nl: {
+    sub: 'XM Pro-aansturing · Pi :5013',
+    xm_head: '🔌 XM Pro — directe aansturing',
+    preset_head: '📋 Presets — Preset Collections',
+    log_head: '📜 Log',
+    btn_out_on: 'Output aan',
+    btn_out_off: 'Output uit',
+    btn_start_sel: '▶ Start preset',
+    btn_stop: '■ Stop',
+    lbl_cat: 'Categorie',
+    lbl_sub: 'Submap',
+    lbl_search: 'Zoeken',
+    ph_search: 'naam…',
+    lbl_amp: 'Amplitude (V p-p)',
+    lbl_dwell: 'Dwell per frequentie (s)',
+    lbl_wave: 'Golfvorm',
+    wave_square: 'square (blok)',
+    wave_sine: 'sine (sinus)',
+    wave_saw: 'sawtooth (zaagtand)',
+    wave_tri: 'triangle (driehoek)',
+    live_head: 'Nu aan het draaien',
+    live_total: 'Totaal nog',
+    live_sub: 'Dit sub-programma nog',
+    s2_present: 'aanwezig', s2_missing: 'ontbreekt',
+    out_running: 'loopt', out_off: 'uit',
+    ports: 'ports',
+    xm_connected: 'verbonden', xm_notfound: 'niet gevonden', xm_noconn: 'geen verbinding',
+    kies_links: 'kies links een preset',
+    niets_gevonden: 'niets gevonden',
+    niet_op_pi: 'niet op de Pi',
+    geen_index: '— geen index —',
+    alles_in_map: '— alles in deze map ({n}) —',
+    freq_min: '{n} freq · {m} min',
+    kon_niet_laden: 'kon niet laden',
+    geen_freq_shell: 'geen frequenties (shell-preset)',
+    start_deze: '▶ Start deze preset',
+    freq_count: '{n} frequenties · {m} min',
+    confirm_start: 'Preset starten?',
+    confirm_tail: '{amp} V, {wave}, output gaat aan.',
+    kies_eerst: 'Kies eerst een preset in de lijst',
+    no_server: 'geen antwoord van de server',
+    stopped: 'gestopt · output uit',
+    out_on_msg: 'output aan',
+    out_off_msg: 'output uit',
+    done: 'klaar',
+    preset_done: 'preset afgelopen · output uit',
+    done_around: 'klaar rond {t}',
+    of_total: 'van {t}',
+    step_x: 'stap {nr} / {van}',
+    step_left: 'deze stap nog {a} van {b}',
+    done_of: '{a} van {b} gedaan',
+    sub_steps: '{n} frequenties in dit sub-programma',
+    last_freq: 'laatste frequentie van dit sub-programma',
+    starting: 'starten…',
+    started: '▶ {naam} — {n} frequenties, {m} min',
+    h_unit: 'u', min_unit: 'min', s_unit: 's',
+    freq_word: 'frequenties',
+    dwell_unknown: 'deze preset heeft geen dwell; er wordt {n} s per frequentie gebruikt',
+    dwell_col: 'dwell',
+    freq_unknown: 'aantal onbekend — klik om te zien'
+  },
+  en: {
+    sub: 'XM Pro control · Pi :5013',
+    xm_head: '🔌 XM Pro — direct control',
+    preset_head: '📋 Presets — Preset Collections',
+    log_head: '📜 Log',
+    btn_out_on: 'Output on',
+    btn_out_off: 'Output off',
+    btn_start_sel: '▶ Start preset',
+    btn_stop: '■ Stop',
+    lbl_cat: 'Category',
+    lbl_sub: 'Subfolder',
+    lbl_search: 'Search',
+    ph_search: 'name…',
+    lbl_amp: 'Amplitude (V p-p)',
+    lbl_dwell: 'Dwell per frequency (s)',
+    lbl_wave: 'Waveform',
+    wave_square: 'square',
+    wave_sine: 'sine',
+    wave_saw: 'sawtooth',
+    wave_tri: 'triangle',
+    live_head: 'Now running',
+    live_total: 'Total left',
+    live_sub: 'This sub-program left',
+    s2_present: 'present', s2_missing: 'missing',
+    out_running: 'running', out_off: 'off',
+    ports: 'ports',
+    xm_connected: 'connected', xm_notfound: 'not found', xm_noconn: 'no connection',
+    kies_links: 'pick a preset on the left',
+    niets_gevonden: 'nothing found',
+    niet_op_pi: 'not on the Pi',
+    geen_index: '— no index —',
+    alles_in_map: '— everything in this folder ({n}) —',
+    freq_min: '{n} freq · {m} min',
+    kon_niet_laden: 'could not load',
+    geen_freq_shell: 'no frequencies (shell preset)',
+    start_deze: '▶ Start this preset',
+    freq_count: '{n} frequencies · {m} min',
+    confirm_start: 'Start preset?',
+    confirm_tail: '{amp} V, {wave}, output will be switched on.',
+    kies_eerst: 'Pick a preset in the list first',
+    no_server: 'no response from the server',
+    stopped: 'stopped · output off',
+    out_on_msg: 'output on',
+    out_off_msg: 'output off',
+    done: 'done',
+    preset_done: 'preset finished · output off',
+    done_around: 'done around {t}',
+    of_total: 'of {t}',
+    step_x: 'step {nr} / {van}',
+    step_left: 'this step {a} of {b}',
+    done_of: '{a} of {b} done',
+    sub_steps: '{n} frequencies in this sub-program',
+    last_freq: 'last frequency of this sub-program',
+    starting: 'starting…',
+    started: '▶ {naam} — {n} frequencies, {m} min',
+    h_unit: 'h', min_unit: 'min', s_unit: 's',
+    freq_word: 'frequencies',
+    dwell_unknown: 'this preset has no dwell; {n} s per frequency will be used',
+    dwell_col: 'dwell',
+    freq_unknown: 'count unknown — click to check'
+  }
+};
+
+let LANG = (localStorage.getItem('s2lang') === 'en') ? 'en' : 'nl';
+function t(k, vars) {
+  let s2 = (I18N[LANG] && I18N[LANG][k]) || (I18N.nl[k] || k);
+  if (vars) for (const key in vars) s2 = s2.replaceAll('{' + key + '}', vars[key]);
+  return s2;
+}
+
+function applyLang() {
+  document.documentElement.lang = LANG;
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+  $('langBtn').textContent = '🌐 ' + LANG.toUpperCase();
+  // dynamische blokken opnieuw opbouwen in de nieuwe taal
+  status(); xmStatus(); prTree();
+  if (gekozen) prDetail(gekozen); else toonLeegDetail();
+  pollLive();
+}
+
+$('langBtn').onclick = () => {
+  LANG = (LANG === 'nl') ? 'en' : 'nl';
+  localStorage.setItem('s2lang', LANG);
+  applyLang();
+};
+
+/* ---------- status ---------- */
 async function status() {
   let d;
   try { d = await (await fetch('/api/status')).json(); } catch (e) { return; }
-  $('chipS2').textContent = 's2: ' + (d.s2_present ? 'aanwezig' : 'ontbreekt');
+  $('chipS2').textContent = 's2: ' + (d.s2_present ? t('s2_present') : t('s2_missing'));
   $('chipS2').className = 'chip ' + (d.s2_present ? 'on' : 'off');
-  $('chipOut').textContent = 'output: ' + (d.running ? 'loopt' : 'uit');
+  $('chipOut').textContent = 'output: ' + (d.running ? t('out_running') : t('out_off'));
   $('chipOut').className = 'chip ' + (d.running ? 'on' : 'dimc');
-  $('statusDetail').textContent = 'ports: ' + (d.serial_ports || []).join(',');
+  $('statusDetail').textContent = t('ports') + ': ' + (d.serial_ports || []).join(',');
 }
 
 async function pollLog() {
@@ -203,26 +318,16 @@ function meld(txt, kleur) {
 async function xmStatus() {
   let d;
   try { d = await (await fetch('/api/xm/status')).json(); }
-  catch (e) { $('xmChip').textContent = 'XM Pro: geen verbinding'; $('xmChip').className = 'chip off'; return; }
+  catch (e) {
+    $('xmChip').textContent = 'XM Pro: ' + t('xm_noconn');
+    $('xmChip').className = 'chip off';
+    return;
+  }
   const c = $('xmChip');
-  c.textContent = 'XM Pro: ' + (d.connected ? 'verbonden (' + String(d.port || '').replace('/dev/', '') + ')' : 'niet gevonden');
+  c.textContent = 'XM Pro: ' + (d.connected ? t('xm_connected') + ' (' + String(d.port || '').replace('/dev/', '') + ')' : t('xm_notfound'));
   c.className = 'chip ' + (d.connected ? 'on' : 'off');
-  $('chipXm').textContent = 'XM Pro: ' + (d.connected ? 'verbonden' : 'niet gevonden');
+  $('chipXm').textContent = 'XM Pro: ' + (d.connected ? t('xm_connected') : t('xm_notfound'));
   $('chipXm').className = 'chip ' + (d.connected ? 'on' : 'off');
-
-  const n = d.now || {};
-  $('xmNowProg').textContent = n.program || 'geen programma geladen';
-  const bits = [];
-  if (n.freq != null) bits.push(Number(n.freq).toLocaleString('nl', {maximumFractionDigits: 3}) + ' Hz');
-  if (n.amp != null) bits.push(n.amp + ' V');
-  if (n.wave) bits.push(WAVE_NL[n.wave] || n.wave);
-  bits.push(n.out ? '● output AAN' : '○ output uit');
-  $('xmNowDetails').textContent = bits.join('  ·  ');
-
-  if (n.freq != null && !$('xFreq').dataset.touched) $('xFreq').value = n.freq;
-  if (n.amp != null && !$('xAmp').dataset.touched) $('xAmp').value = n.amp;
-  if (n.wave && !$('xWave').dataset.touched) $('xWave').value = n.wave;
-  if (n.program && !$('xProg').value) $('xProg').value = n.program;
 }
 
 async function xmSet(body, label) {
@@ -232,7 +337,7 @@ async function xmSet(body, label) {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(body)
     })).json();
-  } catch (e) { meld('⚠ geen antwoord van de server', 'var(--bad)'); return; }
+  } catch (e) { meld('⚠ ' + t('no_server'), 'var(--bad)'); return; }
   if (d.error) { meld('⚠ ' + d.error, 'var(--bad)'); return; }
   const fout = Object.entries(d.acks || {}).filter(kv => !String(kv[1]).toLowerCase().includes('ok'));
   meld(fout.length ? ('⚠ ' + fout.map(kv => kv[0] + ': ' + kv[1]).join(' · ')) : ('✓ ' + label),
@@ -240,28 +345,21 @@ async function xmSet(body, label) {
   xmStatus();
 }
 
-$('btnXApply').onclick = () => xmSet({
-  freq: parseFloat($('xFreq').value),
-  amp: parseFloat($('xAmp').value),
-  waveform: $('xWave').value
-}, 'frequentie, amplitude en golfvorm gezet');
-$('btnXOn').onclick = () => xmSet({output: true}, 'output aan');
-$('btnXOff').onclick = () => xmSet({output: false}, 'output uit');
-$('btnXProg').onclick = () => {
-  const naam = $('xProg').value.trim();
-  if (!naam) { meld('⚠ vul eerst een programmanaam in'); return; }
-  xmSet({program: naam}, 'programmanaam op de kast gezet');
-};
-['xFreq', 'xAmp', 'xWave'].forEach(id => {
-  $(id).addEventListener('input', () => { $(id).dataset.touched = '1'; });
-});
+$('btnXOn').onclick = () => xmSet({output: true}, t('out_on_msg'));
+$('btnXOff').onclick = () => xmSet({output: false}, t('out_off_msg'));
 
+/* ---------- presets ---------- */
 let PR_TREE = [];
 let gekozen = null;
+
+function toonLeegDetail() {
+  $('prDetail').innerHTML = '<span class="muted">' + t('kies_links') + '</span>';
+}
+
 async function prTree() {
   try { PR_TREE = await (await fetch('/api/presets/tree')).json(); } catch (e) { PR_TREE = []; }
   const c = $('prCat');
-  if (!PR_TREE.length) { c.innerHTML = '<option>— geen index —</option>'; return; }
+  if (!PR_TREE.length) { c.innerHTML = '<option>' + t('geen_index') + '</option>'; return; }
   c.innerHTML = PR_TREE.map((x, i) => '<option value="' + i + '">' + x.naam + ' (' + x.n + ')</option>').join('');
   c.onchange = prSubs;
   prSubs();
@@ -270,7 +368,7 @@ async function prTree() {
 async function prSubs() {
   const cat = PR_TREE[+$('prCat').value] || {subs: [], n: 0};
   const sub = $('prSub');
-  sub.innerHTML = '<option value="">— alles in deze map (' + cat.n + ') —</option>' +
+  sub.innerHTML = '<option value="">' + t('alles_in_map', {n: cat.n}) + '</option>' +
     cat.subs.map(x => '<option value="' + x.naam + '">' + x.naam + ' (' + x.n + ')</option>').join('');
   sub.onchange = prItems;
   prItems();
@@ -287,11 +385,14 @@ async function prItems() {
                            '&q=' + encodeURIComponent(q))).json();
   } catch (e) {}
   const box = $('prList');
-  if (!Array.isArray(d) || !d.length) { box.innerHTML = '<div class="muted" style="padding:8px">niets gevonden</div>'; return; }
+  if (!Array.isArray(d) || !d.length) {
+    box.innerHTML = '<div class="muted" style="padding:8px">' + t('niets_gevonden') + '</div>';
+    return;
+  }
   box.innerHTML = d.map((x, i) =>
     '<div class="prItem' + (x.lokaal ? '' : ' dim') + '" data-i="' + i + '">' +
       '<div class="prNaam">' + x.naam + '</div>' +
-      '<div class="prMeta">' + (x.lokaal ? (x.aantal + ' freq · ' + x.min + ' min') : 'niet op de Pi') + '</div>' +
+      '<div class="prMeta">' + (x.lokaal ? (x.aantal ? t('freq_min', {n: x.aantal, m: x.min}) : t('freq_unknown')) : t('niet_op_pi')) + '</div>' +
     '</div>').join('');
   box.querySelectorAll('.prItem').forEach(el => {
     const x = d[+el.dataset.i];
@@ -302,94 +403,55 @@ async function prItems() {
 async function prDetail(naam) {
   let d;
   try { d = await (await fetch('/api/presets/detail?naam=' + encodeURIComponent(naam))).json(); }
-  catch (e) { $('prDetail').innerHTML = '<span class="muted">kon niet laden</span>'; return; }
+  catch (e) { $('prDetail').innerHTML = '<span class="muted">' + t('kon_niet_laden') + '</span>'; return; }
   if (d.error) { $('prDetail').innerHTML = '<span class="muted">' + d.error + '</span>'; return; }
   const rijen = d.stappen.map((st, i) =>
     '<tr><td class="muted">' + (i + 1) + '</td>' +
     '<td class="freq">' + (st.f2 != null ? (st.f + ' → ' + st.f2) : st.f) + ' Hz</td>' +
-    '<td class="muted">' + Math.round(st.sec / 60) + ' min</td></tr>').join('');
+    '<td class="muted">' + (st.sec ? Math.round(st.sec / 60) + ' ' + t('min_unit') : '—') + '</td></tr>').join('');
   $('prDetail').innerHTML = '<div style="font-weight:600">' + d.naam + '</div>' +
-    '<div class="prMeta" style="margin-bottom:6px">' + d.stappen.length + ' frequenties · ' + d.min + ' min</div>' +
+    '<div class="prMeta" style="margin-bottom:6px">' + t('freq_count', {n: d.stappen.length, m: d.min}) + '</div>' +
     (d.stappen.length ? '<table>' + rijen + '</table>'
-                      : '<span class="muted">geen frequenties (shell-preset)</span>') +
+                      : '<span class="muted">' + t('geen_freq_shell') + '</span>') +
     (d.stappen.length ? '<div class="brow" style="margin-top:8px">' +
-      '<button class="acc" id="prStart">▶ Start deze preset</button></div>' : '');
+      '<button class="acc" id="prStart">' + t('start_deze') + '</button></div>' : '');
   if (d.stappen.length) { gekozen = d.naam; $('prStart').onclick = () => startPreset(d.naam); }
 }
 
-async function srchRun() {
-  const q = $('srch').value.trim();
-  const box = $('srchList');
-  if (q.length < 2) { box.innerHTML = '<div class="muted" style="padding:8px">minimaal 2 tekens</div>'; return; }
-  let d = [];
-  try { d = await (await fetch('/api/presets/search?q=' + encodeURIComponent(q))).json(); } catch (e) {}
-  if (!Array.isArray(d) || !d.length) { box.innerHTML = '<div class="muted" style="padding:8px">niets gevonden</div>'; return; }
-  box.innerHTML = d.map((x, i) =>
-    '<div class="prItem" data-i="' + i + '">' +
-      '<div class="prNaam">' + x.naam + '</div>' +
-      '<div class="prMeta">' + x.aantal + ' freq · ' + x.min + ' min</div>' +
-    '</div>').join('');
-  box.querySelectorAll('.prItem').forEach(el => {
-    const x = d[+el.dataset.i];
-    el.onclick = () => { gekozen = x.naam; srchDetail(x.naam); };
-  });
-}
-
-async function srchDetail(naam) {
-  let d;
-  try { d = await (await fetch('/api/presets/detail?naam=' + encodeURIComponent(naam))).json(); }
-  catch (e) { $('srchDetail').innerHTML = '<span class="muted">kon niet laden</span>'; return; }
-  if (d.error) { $('srchDetail').innerHTML = '<span class="muted">' + d.error + '</span>'; return; }
-  const rijen = d.stappen.slice(0, 200).map((st, i) =>
-    '<tr><td class="muted">' + (i + 1) + '</td>' +
-    '<td class="freq">' + (st.f2 != null ? (st.f + ' → ' + st.f2) : st.f) + ' Hz</td>' +
-    '<td class="muted">' + Math.round(st.sec / 60) + ' min</td></tr>').join('');
-  let html = '<div style="font-weight:600">' + d.naam + '</div>' +
-    '<div class="prMeta" style="margin-bottom:6px">' + d.stappen.length + ' frequenties · ' + d.min + ' min</div>';
-  if (d.programmas && d.programmas.length) {
-    html += '<div class="prMeta" style="margin-bottom:6px">programma\'s: ' + d.programmas.slice(0, 8).join(' · ') +
-            (d.programmas.length > 8 ? ' …' : '') + '</div>';
-  }
-  html += d.stappen.length ? '<table>' + rijen + '</table>' : '<span class="muted">geen frequenties (shell-preset)</span>';
-  if (d.stappen.length) html += '<div class="brow" style="margin-top:8px"><button class="acc" id="srchStart">▶ Start deze preset</button></div>';
-  if (d.note) html += '<div class="muted" style="white-space:pre-wrap; margin-top:8px">' + d.note + '</div>';
-  $('srchDetail').innerHTML = html;
-  if (d.stappen.length) { gekozen = d.naam; $('srchStart').onclick = () => startPreset(d.naam); }
-}
-
-let _prT = null, _srchT = null;
+let _prT = null;
 $('prSearch').addEventListener('input', () => { clearTimeout(_prT); _prT = setTimeout(prItems, 350); });
-$('srch').addEventListener('input', () => { clearTimeout(_srchT); _srchT = setTimeout(srchRun, 400); });
 
 /* ---------- preset starten + live frequentie ---------- */
 async function startPreset(naam) {
   const amp = parseFloat($('runAmp').value);
   const wave = $('runWave').value;
-  if (!confirm('Preset starten?\n\n' + naam + '\n' + amp + ' V, ' + wave + ', output gaat aan.')) return;
+  const dwell = parseFloat($('runDwell').value) || 60;
+  if (!confirm(t('confirm_start') + '\n\n' + naam + '\n' + t('confirm_tail', {amp: amp, wave: wave}))) return;
   let r;
   try {
     r = await (await fetch('/api/xm/run', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({preset: naam, amp: amp, waveform: wave})
+      body: JSON.stringify({preset: naam, amp: amp, waveform: wave, dwell: dwell})
     })).json();
-  } catch (e) { alert('geen antwoord van de server'); return; }
+  } catch (e) { alert(t('no_server')); return; }
   if (r.error) { alert(r.error); return; }
-  meld('▶ ' + naam + ' — ' + r.stappen + ' frequenties, ' + Math.round(r.totaal_min) + ' min', 'var(--ok)');
+  meld(t('started', {naam: naam, n: r.stappen, m: Math.round(r.totaal_min)}) +
+       (r.dwell_onbekend ? '  ·  ' + t('dwell_unknown', {n: r.dwell}) : ''), 'var(--ok)');
   $('liveBox').style.display = '';
   pollLive();
 }
 
 async function stopRun() {
   await fetch('/api/xm/stop', {method: 'POST'});
-  meld('gestopt · output uit');
+  meld(t('stopped'));
   pollLive();
 }
 
 function mmssLang(sec) {
   sec = Math.max(0, Math.round(sec));
   const u = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s2 = sec % 60;
-  if (u) return u + ' u ' + m + ' min';
-  return m + ' min ' + (s2 < 10 ? '0' : '') + s2 + ' s';
+  if (u) return u + ' ' + t('h_unit') + ' ' + m + ' ' + t('min_unit');
+  return m + ' ' + t('min_unit') + ' ' + (s2 < 10 ? '0' : '') + s2 + ' ' + t('s_unit');
 }
 
 function klok(epoch) {
@@ -410,9 +472,13 @@ async function pollLive() {
   if (!d.active) {
     if (d.finished) {
       box.style.display = '';
-      $('liveFreq').textContent = 'klaar';
-      $('liveName').textContent = d.error ? ('⚠ ' + d.error) : 'preset afgelopen · output uit';
+      $('liveFreq').textContent = t('done');
+      $('liveName').textContent = d.error ? ('⚠ ' + d.error) : t('preset_done');
       $('liveMeta').textContent = '';
+      $('liveTotaal').textContent = '—';
+      $('liveKlaar').textContent = '—';
+      $('liveSub').textContent = '—';
+      $('liveSubMeta').textContent = '';
     } else {
       box.style.display = 'none';
     }
@@ -421,23 +487,23 @@ async function pollLive() {
   box.style.display = '';
   const st = d.stap;
   $('liveTotaal').textContent = d.left_s != null ? mmssLang(d.left_s) : '—';
-  $('liveKlaar').textContent = d.eta ? ('klaar rond ' + klok(d.eta)) : ('van ' + mmssLang(d.total_s || 0));
+  $('liveKlaar').textContent = d.eta ? t('done_around', {t: klok(d.eta)}) : t('of_total', {t: mmssLang(d.total_s || 0)});
   if (st) {
     const f = st.f2 != null ? (st.f + ' → ' + st.f2)
-              : Number(st.f).toLocaleString('nl', {maximumFractionDigits: 3});
+              : Number(st.f).toLocaleString(LANG === 'en' ? 'en' : 'nl', {maximumFractionDigits: 3});
     $('liveFreq').textContent = f + ' Hz';
     $('liveName').textContent = st.label || d.name || '—';
-    $('liveMeta').textContent = 'stap ' + st.nr + ' / ' + st.van +
-      '  ·  deze stap nog ' + mmss(st.step_left_s) + ' van ' + mmss(st.sec) +
-      '  ·  ' + mmss(d.done_s || 0) + ' van ' + mmss(d.total_s) + ' gedaan';
+    $('liveMeta').textContent = t('step_x', {nr: st.nr, van: st.van}) +
+      '  ·  ' + t('step_left', {a: mmss(st.step_left_s), b: mmss(st.sec)}) +
+      '  ·  ' + t('done_of', {a: mmss(d.done_s || 0), b: mmss(d.total_s)});
     $('liveSub').textContent = mmssLang(st.sub_left_s);
     $('liveSubMeta').textContent = st.sub_steps > 1
-      ? (st.sub_steps + ' frequenties in dit sub-programma')
-      : 'laatste frequentie van dit sub-programma';
+      ? t('sub_steps', {n: st.sub_steps})
+      : t('last_freq');
   } else {
     $('liveFreq').textContent = '— Hz';
     $('liveName').textContent = d.name || '—';
-    $('liveMeta').textContent = 'starten…';
+    $('liveMeta').textContent = t('starting');
     $('liveSub').textContent = '—';
     $('liveSubMeta').textContent = '';
   }
@@ -445,11 +511,12 @@ async function pollLive() {
 
 $('btnStopRun').onclick = stopRun;
 $('btnStartSel').onclick = () => {
-  if (!gekozen) { alert('Kies eerst een preset in de lijst'); return; }
+  if (!gekozen) { alert(t('kies_eerst')); return; }
   startPreset(gekozen);
 };
 
-status(); pollLog(); xmStatus(); prTree(); pollLive();
+applyLang();
+pollLog();
 setInterval(status, 5000); setInterval(pollLog, 2000); setInterval(xmStatus, 5000); setInterval(pollLive, 1500);
 </script>
 </body>

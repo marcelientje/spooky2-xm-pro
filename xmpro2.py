@@ -168,7 +168,7 @@ class GenXPro:
     # ---------- setup-reeks zoals Spooky2 die stuurt ----------
     def setup_like_vendor(self):
         out = {}
-        for c in (':w680', ':w630', ':w640', ':w711', ':w721', ':w457',
+        for c in (':w680', ':w630', ':w640', ':w230,000,', ':w711', ':w721', ':w457',
                   ':w440', ':w250', ':w260', ':w29500', ':w27100',
                   ':w310', ':w30500', ':w28100', ':w320'):
             out[c] = self.send(c)
