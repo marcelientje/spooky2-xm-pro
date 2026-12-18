@@ -362,7 +362,7 @@ def _resume_on_boot():
         _run.update(active=True, stop=False, error=None, finished=None,
                     name=st.get('name'), steps=steps, idx=idx,
                     started=time.time() - sum(float(x[2] or 0) for x in steps[:idx]),
-                    run_id='hervat-%d' % int(time.time()))
+                    run_id=int(time.time()))
         rid = _run['run_id']
     _xlog('keten HERVAT vanaf stap %d van %d (%s)' % (idx + 1, len(steps), st.get('name')))
     threading.Thread(target=_worker, args=(steps, st.get('name'), st.get('amp'), st.get('wave')),
@@ -559,7 +559,10 @@ def xm_run():
     with _run_lock:
         if _run['active']:
             return jsonify({'error': 'er loopt al een keten'}), 409
-        rid = int(_run.get('run_id') or 0) + 1
+        try:
+            rid = int(_run.get('run_id') or 0) + 1
+        except (TypeError, ValueError):
+            rid = int(time.time())
         _run.update(active=True, name=(chain or Path(str(preset)).stem) + ' (%d prog, %d stappen)' % (len(names), len(steps)),
                     steps=steps, idx=-1, started=time.time(), finished=None, stop=False,
                     error=None, freq=None, amp=amp, run_id=rid)
