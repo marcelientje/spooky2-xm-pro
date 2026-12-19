@@ -1,0 +1,5 @@
+{
+  "stap_hz": 50,
+  "max_punten": 2000,
+  "min_dwell_s": 2.0
+}

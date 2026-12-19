@@ -298,6 +298,44 @@ def parse_steps(path, met_naam=False):
     return steps
 
 
+
+# ---------- sweep-instellingen (fijnere stappen) ----------
+# Vroeger werd een sweep hard op max. 60 punten gekapt, waardoor een spectrum-
+# sweep van 27 kHz in sprongen van ~457 Hz liep. Nu bepaalt de stapgrootte het
+# aantal punten, met een bovengrens en een minimum-duur per punt. De waarden
+# staan in sweep.json naast de app, zodat ze zonder herstart aan te passen zijn:
+#   {"stap_hz": 50, "max_punten": 2000, "min_dwell_s": 2.0}
+
+SWEEP_STANDAARD = {'stap_hz': 50.0, 'max_punten': 2000, 'min_dwell_s': 2.0}
+_SWEEP_PAD = Path(__file__).with_name('sweep.json')
+
+
+def sweep_instellingen():
+    """Lees sweep.json (of gebruik de standaard); ongeldige waarden negeren."""
+    cfg = dict(SWEEP_STANDAARD)
+    try:
+        ruw = json.loads(_SWEEP_PAD.read_text())
+        for k in cfg:
+            if k in ruw:
+                w = float(ruw[k])
+                if w > 0:
+                    cfg[k] = w
+    except Exception:
+        pass
+    return cfg
+
+
+def sweep_punten(f1, f2, dwell_s, cfg=None):
+    """Hoeveel tussenpunten voor een sweep van f1 naar f2 in dwell_s seconden."""
+    cfg = cfg or sweep_instellingen()
+    span = abs(float(f2) - float(f1))
+    stap = max(0.01, float(cfg['stap_hz']))
+    n = int(round(span / stap)) + 1
+    n = max(2, n)
+    n = min(n, int(cfg['max_punten']))
+    n = min(n, max(2, int(float(dwell_s) / float(cfg['min_dwell_s']))))
+    return max(2, n)
+
 # ---------- keten-worker ----------
 
 def _xlog(txt):
@@ -490,7 +528,7 @@ def _worker(steps, name, amp, wave, showname=False, rid=None, start_i=0):
                     g.send(':w680', 0.8)
                     g.set_amp(amp, 1)
                     g.output(True, 0)
-                    n = max(2, min(60, int(dw)))
+                    n = sweep_punten(f1, f2, dw)
                     for k in range(n):
                         with _run_lock:
                             if _run['stop']:
