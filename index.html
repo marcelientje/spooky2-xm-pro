@@ -202,6 +202,7 @@ const I18N = {
     dwell_col: 'dwell',
     search_hits: '{n} treffers in alle categorieën',
     thz_preset: 'THz / optisch — kan niet op de XM Pro',
+    thz_warn: 'Deze preset werkt met optische frequenties (THz); de XM Pro kan die niet uitzenden. Alleen te bekijken.',
     freq_unknown: 'aantal onbekend — klik om te zien'
   },
   en: {
@@ -265,7 +266,8 @@ const I18N = {
     dwell_col: 'dwell',
     freq_unknown: 'count unknown — click to check',
     search_hits: '{n} hits across all categories',
-    thz_preset: 'THz / optical — cannot run on the XM Pro'
+    thz_preset: 'THz / optical — cannot run on the XM Pro',
+    thz_warn: 'This preset uses optical frequencies (THz); the XM Pro cannot output those. View only.'
   }
 };
 
@@ -356,6 +358,11 @@ $('btnXOff').onclick = () => xmSet({output: false}, t('out_off_msg'));
 let PR_TREE = [];
 let gekozen = null;
 
+function wisZoek() {
+  const i = $('prSearch');
+  if (i && i.value) { i.value = ''; }
+}
+
 function toonLeegDetail() {
   $('prDetail').innerHTML = '<span class="muted">' + t('kies_links') + '</span>';
 }
@@ -365,7 +372,7 @@ async function prTree() {
   const c = $('prCat');
   if (!PR_TREE.length) { c.innerHTML = '<option>' + t('geen_index') + '</option>'; return; }
   c.innerHTML = PR_TREE.map((x, i) => '<option value="' + i + '">' + x.naam + ' (' + x.n + ')</option>').join('');
-  c.onchange = prSubs;
+  c.onchange = () => { wisZoek(); prSubs(); };
   prSubs();
 }
 
@@ -374,7 +381,7 @@ async function prSubs() {
   const sub = $('prSub');
   sub.innerHTML = '<option value="">' + t('alles_in_map', {n: cat.n}) + '</option>' +
     cat.subs.map(x => '<option value="' + x.naam + '">' + x.naam + ' (' + x.n + ')</option>').join('');
-  sub.onchange = prItems;
+  sub.onchange = () => { wisZoek(); prItems(); };
   prItems();
 }
 
@@ -398,14 +405,14 @@ async function prItems() {
   box.innerHTML = kop + d.map((x, i) => {
     const meta = x.thz ? t('thz_preset')
                : (x.lokaal ? (x.aantal ? t('freq_min', {n: x.aantal, m: x.min}) : t('freq_unknown')) : t('niet_op_pi'));
-    return '<div class="prItem' + ((x.lokaal && !x.thz) ? '' : ' dim') + '" data-i="' + i + '">' +
+    return '<div class="prItem' + (x.lokaal ? '' : ' dim') + '" data-i="' + i + '">' +
       '<div class="prNaam">' + x.naam + '</div>' +
       '<div class="prMeta">' + meta + (q && x.cat ? ' · ' + x.cat.split('\\').pop().replace(/\.txt$/i, '') : '') + '</div>' +
     '</div>';
   }).join('');
   box.querySelectorAll('.prItem[data-i]').forEach(el => {
     const x = d[+el.dataset.i];
-    if (x.lokaal && !x.thz) el.onclick = () => { gekozen = x.naam; prDetail(x.naam); };
+    if (x.lokaal) el.onclick = () => { gekozen = x.naam; prDetail(x.naam); };
   });
 }
 
@@ -414,6 +421,15 @@ async function prDetail(naam) {
   try { d = await (await fetch('/api/presets/detail?naam=' + encodeURIComponent(naam))).json(); }
   catch (e) { $('prDetail').innerHTML = '<span class="muted">' + t('kon_niet_laden') + '</span>'; return; }
   if (d.error) { $('prDetail').innerHTML = '<span class="muted">' + d.error + '</span>'; return; }
+  if (d.thz) {
+    const rijen = (d.thz_lijst || []).map((v, i) =>
+      '<tr><td class="muted">' + (i + 1) + '</td><td class="freq">' + v + ' THz</td></tr>').join('');
+    $('prDetail').innerHTML = '<div style="font-weight:600">' + d.naam + '</div>' +
+      '<div class="prMeta" style="margin:4px 0 6px; color:var(--warn)">' + t('thz_warn') + '</div>' +
+      (rijen ? '<table>' + rijen + '</table>' : '');
+    gekozen = null;
+    return;
+  }
   const rijen = d.stappen.map((st, i) =>
     '<tr><td class="muted">' + (i + 1) + '</td>' +
     '<td class="freq">' + (st.f2 != null ? (st.f + ' → ' + st.f2) : st.f) + ' Hz</td>' +

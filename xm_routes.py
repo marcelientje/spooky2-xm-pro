@@ -790,8 +790,18 @@ def presets_detail():
     st = parse_steps(p)
     txt = p.read_text(errors='replace') if p.exists() else ''
     if not st and is_thz_preset(txt):
-        return jsonify({'error': 'Deze preset werkt in het THz-bereik (optisch, voor laser/plasma). '
-                                 'De XM Pro kan dat niet uitzenden — kies een (C)-preset met Hz-frequenties.'}), 400
+        # THz/optische preset: wél tonen (aanklikbaar), maar niet uit te zenden
+        waarden = []
+        for blok in re.findall(r'"Loaded_Frequencies=([^"]*)"', txt):
+            for it in blok.split(','):
+                m4 = re.match(r'~[0-9]+M([0-9.]+)', it.strip())
+                if m4:
+                    try:
+                        waarden.append(round(float(m4.group(1)), 3))
+                    except ValueError:
+                        pass
+        return jsonify({'naam': naam, 'thz': True, 'stappen': [], 'min': 0,
+                        'thz_lijst': waarden})
     note = ''
     m = re.search(r'"Preset_Notes=(.*?)"\s*$', txt, re.M | re.S)
     if m:
