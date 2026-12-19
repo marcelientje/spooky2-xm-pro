@@ -159,7 +159,7 @@ def bruikbaar_namen():
             _USABLE = set(json.loads((PRESETS_DIR / 'usable.json').read_text()))
         except Exception:
             _USABLE = set()
-    return _USABLE
+    return _USABLE or None      # bestand ontbreekt (verse kloon): dan niet filteren
 
 
 def is_thz_preset(txt):
