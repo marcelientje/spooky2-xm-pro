@@ -89,6 +89,12 @@
     <div><label data-i18n="lbl_sub"></label><select id="prSub"></select></div>
     <div><label data-i18n="lbl_search"></label><input type="text" id="prSearch" data-i18n-ph="ph_search"></div>
   </div>
+  <div style="margin-top:8px">
+    <label style="display:inline-flex; align-items:center; gap:7px; font-size:13px; color:var(--txt)">
+      <input type="checkbox" id="prOnly" checked style="width:auto">
+      <span data-i18n="only_playable"></span>
+    </label>
+  </div>
   <div class="grid3" style="margin-top:6px">
     <div><label data-i18n="lbl_amp"></label><input type="number" id="runAmp" value="0.5" step="0.1" min="0" max="20"></div>
     <div><label data-i18n="lbl_dwell"></label><input type="number" id="runDwell" value="60" step="10" min="1" max="3600"></div>
@@ -153,6 +159,7 @@ const I18N = {
     lbl_cat: 'Categorie',
     lbl_sub: 'Submap',
     lbl_search: 'Zoeken',
+    only_playable: 'Alleen wat op deze generator kan (XM Pro)',
     ph_search: 'naam…',
     lbl_amp: 'Amplitude (V p-p)',
     lbl_dwell: 'Dwell per frequentie (s)',
@@ -217,6 +224,7 @@ const I18N = {
     lbl_cat: 'Category',
     lbl_sub: 'Subfolder',
     lbl_search: 'Search',
+    only_playable: 'Only what this generator can run (XM Pro)',
     ph_search: 'name…',
     lbl_amp: 'Amplitude (V p-p)',
     lbl_dwell: 'Dwell per frequency (s)',
@@ -368,7 +376,8 @@ function toonLeegDetail() {
 }
 
 async function prTree() {
-  try { PR_TREE = await (await fetch('/api/presets/tree')).json(); } catch (e) { PR_TREE = []; }
+  const extra = $('prOnly') && $('prOnly').checked ? '' : '?alles=1';
+  try { PR_TREE = await (await fetch('/api/presets/tree' + extra)).json(); } catch (e) { PR_TREE = []; }
   const c = $('prCat');
   if (!PR_TREE.length) { c.innerHTML = '<option>' + t('geen_index') + '</option>'; return; }
   c.innerHTML = PR_TREE.map((x, i) => '<option value="' + i + '">' + x.naam + ' (' + x.n + ')</option>').join('');
@@ -393,7 +402,8 @@ async function prItems() {
   try {
     d = await (await fetch('/api/presets/items?cat=' + encodeURIComponent(cat) +
                            '&sub=' + encodeURIComponent(sub) +
-                           '&q=' + encodeURIComponent(q))).json();
+                           '&q=' + encodeURIComponent(q) +
+                           ($('prOnly') && !$('prOnly').checked ? '&alles=1' : ''))).json();
   } catch (e) {}
   const box = $('prList');
   if (!Array.isArray(d) || !d.length) {
@@ -443,6 +453,7 @@ async function prDetail(naam) {
   if (d.stappen.length) { gekozen = d.naam; $('prStart').onclick = () => startPreset(d.naam); }
 }
 
+$('prOnly').addEventListener('change', () => { wisZoek(); prTree(); });
 let _prT = null;
 $('prSearch').addEventListener('input', () => { clearTimeout(_prT); _prT = setTimeout(prItems, 350); });
 

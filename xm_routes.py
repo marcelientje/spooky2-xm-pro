@@ -147,6 +147,21 @@ def thz_namen():
     return _THZ_SET
 
 
+_USABLE = None
+
+
+def bruikbaar_namen():
+    """Presets waar minstens één frequentie in zit die de XM Pro kan uitzenden
+    (Hz-bereik). THz/optische en lege presets vallen hier buiten."""
+    global _USABLE
+    if _USABLE is None:
+        try:
+            _USABLE = set(json.loads((PRESETS_DIR / 'usable.json').read_text()))
+        except Exception:
+            _USABLE = set()
+    return _USABLE
+
+
 def is_thz_preset(txt):
     """DNA/peptide-presets van JW staan in het THz-bereik (~1840M632.585):
     optische frequenties die een XM Pro niet kan uitzenden."""
@@ -696,13 +711,17 @@ def presets_tree():
         boom = _json.loads(tp.read_text())['tree']
     except Exception:
         return jsonify([])
+    ok = None if request.args.get('alles') == '1' else bruikbaar_namen()
     out = []
     for cat, subs in boom.items():
-        subs_out = [{'naam': sub, 'n': len(namen)} for sub, namen in
-                    sorted(subs.items(), key=lambda kv: -len(kv[1]))]
-        out.append({'naam': cat,
-                    'n': sum(len(v) for v in subs.values()),
-                    'subs': subs_out})
+        subs_out, tot = [], 0
+        for sub, namen in sorted(subs.items(), key=lambda kv: -len(kv[1])):
+            n = len(namen) if ok is None else sum(1 for x in namen if x in ok)
+            if n:
+                subs_out.append({'naam': sub, 'n': n})
+                tot += n
+        if subs_out:
+            out.append({'naam': cat, 'n': tot, 'subs': subs_out})
     out.sort(key=lambda x: -x['n'])
     return jsonify(out)
 
@@ -744,10 +763,12 @@ def presets_items():
     q = (request.args.get('q') or '').strip().lower()
     idx = _index_naam()
     # Zoeken gaat over ALLE 40.000 presets, niet alleen de gekozen categorie.
+    ok = None if request.args.get('alles') == '1' else bruikbaar_namen()
     if q:
         woorden = [w for w in q.split() if w]
         hits = [x for x in idx.values()
-                if all(w in str(x.get('naam', '')).lower() for w in woorden)]
+                if all(w in str(x.get('naam', '')).lower() for w in woorden)
+                and (ok is None or x.get('naam', '') in ok)]
         eerste = woorden[0] if woorden else ''
         hits.sort(key=lambda x: (0 if str(x.get('naam', '')).lower().startswith(eerste) else 1,
                                  len(str(x.get('naam', ''))), str(x.get('naam', '')).lower()))
@@ -763,6 +784,8 @@ def presets_items():
     elif cat in boom:
         for v in boom[cat].values():
             namen += v
+    if ok is not None:
+        namen = [n for n in namen if n in ok]
     out = []
     for n in sorted(namen, key=str.lower)[:400]:
         x = idx.get(n.lower())
