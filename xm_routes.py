@@ -8,6 +8,7 @@ Een 'ok' alleen is geen bewijs; het display van de kast moet meeveranderen.
 Registers: 20 output (beide kanalen), 21/22 golfvorm, 23/24 frequentie (centiHz),
 25/26 amplitude (millivolt, p-p), 27/28 offset, 29/30 duty, 31 fase.
 """
+import glob
 import json
 import os
 import re
@@ -24,8 +25,28 @@ from xmpro2 import GenXPro
 xm_bp = Blueprint('xm', __name__)
 
 PRESETS_DIR = Path('/home/pi/.python/spooky2/presets')
-CANDIDATES = ['/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0',
-              '/dev/ttyUSB2', '/dev/ttyUSB1', '/dev/ttyUSB0', '/dev/ttyACM0', '/dev/ttyACM1']
+# Alleen de CH340 van de XM Pro (VID:PID 1a86:7523). Nooit de RFXCOM
+# (0403:6001 op ttyUSB0), nooit de GPS (ttyACM0): een open van die poort
+# trekt DTR laag en reset de RFXtrx, waardoor de 433-sensoren stilvallen.
+def spooky_ports():
+    paden = ['/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0']
+    for t in sorted(glob.glob('/sys/class/tty/ttyUSB*')):
+        usb = os.path.dirname(os.path.dirname(os.path.realpath(os.path.join(t, 'device'))))
+        try:
+            vid = open(os.path.join(usb, 'idVendor')).read().strip()
+            pid = open(os.path.join(usb, 'idProduct')).read().strip()
+        except Exception:
+            continue
+        if (vid, pid) == ('1a86', '7523'):
+            paden.append('/dev/' + os.path.basename(t))
+    uit = []
+    for pad in paden:
+        if pad not in uit:
+            uit.append(pad)
+    return uit
+
+
+CANDIDATES = []   # wordt bij elk open bepaald door spooky_ports()
 WAVES = {'sine': 100, 'square': 101, 'sawtooth': 102, 'triangle': 103}
 
 _dev = None
@@ -55,7 +76,9 @@ def open_device(force=False):
             except Exception:
                 pass
             _dev = None
-        for p in CANDIDATES:
+        for p in spooky_ports():
+            if not os.path.exists(p):
+                continue          # by-id-link kan dood zijn na re-enumeratie
             try:
                 d = GenXPro(port=p)
             except Exception:
@@ -107,6 +130,28 @@ def _safe_output_off():
 
 
 # ---------- presets ----------
+
+THZ_PAT = re.compile(r'~[0-9]+M[0-9]')
+
+
+_THZ_SET = None
+
+
+def thz_namen():
+    global _THZ_SET
+    if _THZ_SET is None:
+        try:
+            _THZ_SET = set(json.loads((PRESETS_DIR / 'thz.json').read_text()))
+        except Exception:
+            _THZ_SET = set()
+    return _THZ_SET
+
+
+def is_thz_preset(txt):
+    """DNA/peptide-presets van JW staan in het THz-bereik (~1840M632.585):
+    optische frequenties die een XM Pro niet kan uitzenden."""
+    return bool(THZ_PAT.search(txt or ''))
+
 
 def parse_steps(path, met_naam=False):
     """Lees een preset en geef [(f1, f2|None, dwell_sec|None), ...] terug.
@@ -211,6 +256,8 @@ def parse_steps(path, met_naam=False):
                         continue
                     steps.append(stap + (naam,) if met_naam else stap)
                     continue
+                if THZ_PAT.match(item):
+                    continue          # THz/optisch: XM Pro kan dit niet uitzenden
                 if item.startswith('~'):
                     # ~6891BC97498,   -> code + B + C/L + centiHz  (974,98 Hz)
                     m3 = re.match(r'~\d+B[CLR]*(\d+)$', item)
@@ -229,6 +276,8 @@ def parse_steps(path, met_naam=False):
                 fr = _freq(freq)
                 if dw is None or fr is None:
                     continue
+                if not fr[0] or fr[0] <= 0:
+                    continue          # '0=4' is een afsluiter, geen frequentie
                 stap = (fr[0], fr[1], dw)
                 steps.append(stap + (naam,) if met_naam else stap)
     return steps
@@ -554,6 +603,15 @@ def xm_run():
                 steps.append((f1_, f2_, sec_, lbl_ or bestand))
             names.append(bestand)
     if not steps:
+        thz = False
+        for pth in paths:
+            try:
+                thz = thz or is_thz_preset(Path(str(pth)).read_text(errors='replace'))
+            except Exception:
+                pass
+        if thz:
+            return jsonify({'error': 'Deze preset werkt in het THz-bereik (optisch, voor laser/plasma); '
+                                     'de XM Pro kan dat niet uitzenden.'}), 400
         return jsonify({'error': 'Deze preset bevat geen frequenties die ik kan lezen '
                                  '(leeg shell-preset of onbekend formaat): %s' % (preset or chain)}), 400
     with _run_lock:
@@ -684,22 +742,35 @@ def presets_items():
     cat = request.args.get('cat', '')
     sub = request.args.get('sub', '')
     q = (request.args.get('q') or '').strip().lower()
+    idx = _index_naam()
+    # Zoeken gaat over ALLE 40.000 presets, niet alleen de gekozen categorie.
+    if q:
+        woorden = [w for w in q.split() if w]
+        hits = [x for x in idx.values()
+                if all(w in str(x.get('naam', '')).lower() for w in woorden)]
+        eerste = woorden[0] if woorden else ''
+        hits.sort(key=lambda x: (0 if str(x.get('naam', '')).lower().startswith(eerste) else 1,
+                                 len(str(x.get('naam', ''))), str(x.get('naam', '')).lower()))
+        return jsonify([{'naam': x.get('naam', ''),
+                         'aantal': x.get('aantal', 0),
+                         'min': x.get('min', 0),
+                         'lokaal': True,
+                         'thz': x.get('naam', '') in thz_namen(),
+                         'cat': x.get('cat', '')} for x in hits[:400]])
     namen = []
     if cat in boom and sub:
         namen = boom[cat].get(sub, [])
     elif cat in boom:
         for v in boom[cat].values():
             namen += v
-    if q:
-        namen = [n for n in namen if q in n.lower()]
-    idx = _index_naam()
     out = []
     for n in sorted(namen, key=str.lower)[:400]:
         x = idx.get(n.lower())
         out.append({'naam': n,
                     'aantal': x['aantal'] if x else 0,
                     'min': x['min'] if x else 0,
-                    'lokaal': bool(x)})
+                    'lokaal': bool(x),
+                    'thz': n in thz_namen()})
     return jsonify(out)
 
 
@@ -718,6 +789,9 @@ def presets_detail():
         return jsonify({'error': 'ongeldig pad'}), 400
     st = parse_steps(p)
     txt = p.read_text(errors='replace') if p.exists() else ''
+    if not st and is_thz_preset(txt):
+        return jsonify({'error': 'Deze preset werkt in het THz-bereik (optisch, voor laser/plasma). '
+                                 'De XM Pro kan dat niet uitzenden — kies een (C)-preset met Hz-frequenties.'}), 400
     note = ''
     m = re.search(r'"Preset_Notes=(.*?)"\s*$', txt, re.M | re.S)
     if m:

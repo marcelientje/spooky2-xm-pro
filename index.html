@@ -200,6 +200,8 @@ const I18N = {
     freq_word: 'frequenties',
     dwell_unknown: 'deze preset heeft geen dwell; er wordt {n} s per frequentie gebruikt',
     dwell_col: 'dwell',
+    search_hits: '{n} treffers in alle categorieën',
+    thz_preset: 'THz / optisch — kan niet op de XM Pro',
     freq_unknown: 'aantal onbekend — klik om te zien'
   },
   en: {
@@ -261,7 +263,9 @@ const I18N = {
     freq_word: 'frequencies',
     dwell_unknown: 'this preset has no dwell; {n} s per frequency will be used',
     dwell_col: 'dwell',
-    freq_unknown: 'count unknown — click to check'
+    freq_unknown: 'count unknown — click to check',
+    search_hits: '{n} hits across all categories',
+    thz_preset: 'THz / optical — cannot run on the XM Pro'
   }
 };
 
@@ -389,14 +393,19 @@ async function prItems() {
     box.innerHTML = '<div class="muted" style="padding:8px">' + t('niets_gevonden') + '</div>';
     return;
   }
-  box.innerHTML = d.map((x, i) =>
-    '<div class="prItem' + (x.lokaal ? '' : ' dim') + '" data-i="' + i + '">' +
+  const kop = q ? '<div class="muted" style="padding:6px 8px; border-bottom:1px solid var(--edge)">' +
+                  t('search_hits', {n: d.length}) + '</div>' : '';
+  box.innerHTML = kop + d.map((x, i) => {
+    const meta = x.thz ? t('thz_preset')
+               : (x.lokaal ? (x.aantal ? t('freq_min', {n: x.aantal, m: x.min}) : t('freq_unknown')) : t('niet_op_pi'));
+    return '<div class="prItem' + ((x.lokaal && !x.thz) ? '' : ' dim') + '" data-i="' + i + '">' +
       '<div class="prNaam">' + x.naam + '</div>' +
-      '<div class="prMeta">' + (x.lokaal ? (x.aantal ? t('freq_min', {n: x.aantal, m: x.min}) : t('freq_unknown')) : t('niet_op_pi')) + '</div>' +
-    '</div>').join('');
-  box.querySelectorAll('.prItem').forEach(el => {
+      '<div class="prMeta">' + meta + (q && x.cat ? ' · ' + x.cat.split('\\').pop().replace(/\.txt$/i, '') : '') + '</div>' +
+    '</div>';
+  }).join('');
+  box.querySelectorAll('.prItem[data-i]').forEach(el => {
     const x = d[+el.dataset.i];
-    if (x.lokaal) el.onclick = () => { gekozen = x.naam; prDetail(x.naam); };
+    if (x.lokaal && !x.thz) el.onclick = () => { gekozen = x.naam; prDetail(x.naam); };
   });
 }
 
