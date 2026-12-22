@@ -54,11 +54,11 @@ def main(schrijf=False):
             fout.append((naam, str(e)[:60]))
             continue
         if not stappen:
-            leeg.append(naam)
+            # Geen enkele omzetbare frequentie: óf THz/optisch, óf leeg.
+            (thz if X.is_thz_preset(p.read_text(errors='replace')) else leeg).append(naam)
             continue
-        if X.is_thz_preset(p.read_text(errors='replace')):
-            thz.append(naam)
-            continue
+        # Presets met een mengeling (paar Hz-stappen + THz) zijn wél uitvoerbaar:
+        # parse_steps slaat de THz-regels over en de keten draait de Hz-stappen.
         bruikbaar[naam] = len(stappen)
 
     nieuw = set(bruikbaar)
@@ -86,7 +86,10 @@ def main(schrijf=False):
     if schrijf:
         (PRESETS / 'usable.json').write_text(json.dumps(sorted(nieuw), ensure_ascii=False))
         (PRESETS / 'usable_aantal.json').write_text(json.dumps(bruikbaar, ensure_ascii=False))
-        print("usable.json + usable_aantal.json geschreven")
+        # thz.json = alleen presets waar níets van te draaien valt (alle frequenties
+        # optisch). Zo is "thz" in de UI precies "kan niet op de XM Pro".
+        (PRESETS / 'thz.json').write_text(json.dumps(sorted(set(thz)), ensure_ascii=False))
+        print("usable.json + usable_aantal.json + thz.json geschreven")
 
 
 if __name__ == '__main__':
