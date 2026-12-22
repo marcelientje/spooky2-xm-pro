@@ -185,6 +185,11 @@ def parse_steps(path, met_naam=False):
     steps = []
 
     def _dwell(s):
+        # '15080 W1 G0 A20 O0' -> 15080 (per-stap opties staan achter de dwell)
+        s = (s or '').strip()
+        if not s:
+            return None
+        s = s.split()[0]
         try:
             return float(s)
         except ValueError:
@@ -204,17 +209,19 @@ def parse_steps(path, met_naam=False):
             try:
                 return float(a), float(b)
             except ValueError:
-                return None
-        if '-' in part[1:]:
-            a, b = part.split('-', 1)
-            try:
-                return float(a), float(b)
-            except ValueError:
-                return None
+                pass          # '1566368.31-1567151.69f0c37240' -> bereik, hieronder
+        # '7-12' -> (7,12); '114850-125150c10000f0' -> (114850,125150);
+        # '1566368.31-1567151.69f0c37240' -> idem. Alles ná het getal (c…/f…)
+        # zijn sweep-parameters, geen frequentie.
+        m = re.match(r'^([0-9.]+)(?:-([0-9.]+))?', part)
+        if not m:
+            return None
         try:
-            return float(part), None
+            a = float(m.group(1))
+            b = float(m.group(2)) if m.group(2) else None
         except ValueError:
             return None
+        return a, b
 
     # --- s2-formaat ---
     m = re.search(r':List4\s*=\s*"([^"]*)"', txt)
@@ -261,12 +268,21 @@ def parse_steps(path, met_naam=False):
                 if not item:
                     continue
                 if item.startswith('`'):
-                    # `8365BL 827,   -> code + centiHz; dwell staat niet in het bestand
+                    # `8365BL 827,        -> code, spatie, centiHz
+                    # `8464BLR53042,      -> code+modus aan elkaar, centiHz
+                    # dwell staat niet in het bestand
                     delen = item.split()
-                    if len(delen) < 2:
+                    getal = None
+                    if len(delen) >= 2:
+                        getal = delen[-1]
+                    else:
+                        m4 = re.match(r'`\d+[A-Za-z]+(\d+)$', item)
+                        if m4:
+                            getal = m4.group(1)
+                    if not getal:
                         continue
                     try:
-                        stap = (float(delen[-1]) / 100.0, None, None)
+                        stap = (float(getal) / 100.0, None, None)
                     except ValueError:
                         continue
                     steps.append(stap + (naam,) if met_naam else stap)
@@ -274,12 +290,15 @@ def parse_steps(path, met_naam=False):
                 if THZ_PAT.match(item):
                     continue          # THz/optisch: XM Pro kan dit niet uitzenden
                 if item.startswith('~'):
-                    # ~6891BC97498,   -> code + B + C/L + centiHz  (974,98 Hz)
-                    m3 = re.match(r'~\d+B[CLR]*(\d+)$', item)
+                    # ~6891BC97498        -> code + B + C/L/R + centiHz  (974,98 Hz)
+                    # ~5676BC8538298=600  -> zelfde vorm, maar mét dwell erachter
+                    kern, _, dw_txt = item.partition('=')
+                    m3 = re.match(r'~\d+B[CLR]*(\d+)$', kern)
                     if not m3:
                         continue
+                    dw = _dwell(dw_txt) if dw_txt else None
                     try:
-                        stap = (float(m3.group(1)) / 100.0, None, None)
+                        stap = (float(m3.group(1)) / 100.0, None, dw)
                     except ValueError:
                         continue
                     steps.append(stap + (naam,) if met_naam else stap)
@@ -780,6 +799,17 @@ def _index_naam():
                 _IDX_NAAM.setdefault(str(x.get('naam', '')).lower(), x)
                 # bestandsnaam is leidend: PresetName binnenin wijkt soms af
                 _IDX_NAAM[os.path.splitext(os.path.basename(x.get('pad', '')))[0].lower()] = x
+        except Exception:
+            pass
+    # De telling in index2.json komt uit een oude, eigen parser; usable_aantal.json
+    # heeft het echte aantal stappen per preset (build_usable.py). Die is leidend.
+    ap = PRESETS_DIR / 'usable_aantal.json'
+    if ap.exists() and _IDX_NAAM:
+        try:
+            echt = _json.loads(ap.read_text())
+            for naam_l, x in _IDX_NAAM.items():
+                if naam_l in echt:
+                    x['aantal'] = echt[naam_l]
         except Exception:
             pass
     return _IDX_NAAM
